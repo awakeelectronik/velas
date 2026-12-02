@@ -1,4 +1,12 @@
-Required Notice: Copyright 2026 awakeelectronik (https://github.com/awakeelectronik/velas)
+Required Notice: Copyright 2026 MiCapi S.A.S. (https://github.com/awakeelectronik/velas)
+
+Permiso adicional de uso. Además de lo que permite la licencia de abajo, MiCapi S.A.S. autoriza a
+cualquier persona u organización a usar gratis y para cualquier fin, también profesional o
+comercial, la aplicación Velas tal como MiCapi S.A.S. la publica: el sitio
+https://velas.andino.trade, los instaladores de https://velas.micapi.com y las versiones de las
+tiendas de aplicaciones. Este permiso es solo para usar la aplicación: copiar, cambiar o
+redistribuir el código, o integrarlo en otros productos o servicios, se rige por la licencia de
+abajo.
 
 Las partes de terceros conservan su propia licencia: vendor/lightweight-charts.standalone.production.js
 es de TradingView, Inc. bajo Apache-2.0 (vendor/LICENSE-lightweight-charts).

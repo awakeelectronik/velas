@@ -259,13 +259,17 @@ se publica solo al aprobarse; cuando la ficha responda, pegar su dirección en `
 
 ## Licencia
 
-Velas se publica bajo la [PolyForm Noncommercial License 1.0.0](LICENSE): se puede usar, estudiar,
-cambiar y compartir gratis para fines no comerciales (uso personal, aprendizaje, investigación,
-organizaciones sin ánimo de lucro, instituciones educativas). No es una licencia de software libre
-aprobada por la OSI: no permite el uso comercial.
+**Usar Velas es gratis para todos y para cualquier fin**, también profesional o comercial: el sitio,
+los instaladores de https://velas.micapi.com y las versiones de las tiendas, tal como los publica
+MiCapi S.A.S., titular del código (el permiso está al comienzo de [LICENSE](LICENSE)).
 
-**Uso comercial** (publicarla o integrarla en un producto o servicio con publicidad, cobro o fines de
-lucro, revenderla, ofrecerla a clientes) requiere una licencia comercial del titular. Para
+**El código** se publica bajo la [PolyForm Noncommercial License 1.0.0](LICENSE): se puede estudiar,
+compilar, cambiar y compartir gratis para fines no comerciales (uso personal, aprendizaje,
+investigación, organizaciones sin ánimo de lucro, instituciones educativas). No es una licencia de
+software libre aprobada por la OSI: no permite el uso comercial del código.
+
+**Uso comercial del código** (publicarlo o integrarlo en un producto o servicio con publicidad, cobro
+o fines de lucro, revenderlo, ofrecerlo a clientes) requiere una licencia comercial del titular. Para
 pedirla, abre un issue en este repositorio.
 
 Incluye [Lightweight Charts](https://github.com/tradingview/lightweight-charts) de TradingView, Inc.

@@ -1,7 +1,7 @@
 # Aportes a Velas
 
 Gracias por aportar. Velas se publica bajo la PolyForm Noncommercial License 1.0.0 y su titular
-(awakeelectronik) también la ofrece bajo licencias comerciales. Para poder seguir haciéndolo, todo
+(MiCapi S.A.S.) también la ofrece bajo licencias comerciales. Para poder seguir haciéndolo, todo
 aporte (código, documentación, diseño u otro material enviado por pull request, issue o parche) se
 acepta solo bajo estos términos:
 
