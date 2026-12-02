@@ -116,6 +116,7 @@ fn main() {
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(360.0, 480.0)
                 .background_color(Color(13, 17, 23, 255)) // el fondo de la app: sin destello blanco al abrir
+                .theme(Some(tauri::Theme::Dark)) // la barra de título, oscura como la app
                 .initialization_script(guion_inicial())
                 // Ojo: en WebKitGTK esto también corre para los iframes. Hoy el sitio no tiene; uno
                 // de otro dominio quedaría bloqueado y abriría el navegador en cada carga.
@@ -123,9 +124,10 @@ fn main() {
                     let propio = match url.scheme() {
                         "tauri" | "about" => true, // la portada local
                         // En Windows la portada local no va por tauri:// sino por
-                        // http://tauri.localhost, que WebView2 atiende sin salir a la red. En los
-                        // demás sistemas ese nombre sería un servidor de este equipo: no se abre.
-                        "http" | "https" if cfg!(windows) && url.host_str() == Some("tauri.localhost") => true,
+                        // http://tauri.localhost, que WebView2 atiende sin salir a la red. Solo esa
+                        // dirección exacta: con https o con otro puerto, y en los demás sistemas,
+                        // ese nombre sería un servidor de este equipo, y no se abre.
+                        "http" if cfg!(windows) && url.host_str() == Some("tauri.localhost") && url.port().is_none() => true,
                         _ => es_el_sitio(url, &sitio),
                     };
                     if !propio {

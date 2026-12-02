@@ -50,6 +50,8 @@ jobs:
         working-directory: escritorio
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Rust ${{ env.RUST }}
         run: |
@@ -137,7 +139,9 @@ jobs:
           ls -la montaje
           cp -R montaje/Velas.app .
           hdiutil detach montaje
-          lipo -archs Velas.app/Contents/MacOS/*
+          arquitecturas=$(lipo -archs Velas.app/Contents/MacOS/*)
+          echo "arquitecturas: $arquitecturas"
+          case "$arquitecturas" in *x86_64*arm64*|*arm64*x86_64*) ;; *) echo 'falta una de las dos arquitecturas'; exit 1 ;; esac
           codesign --verify --deep --strict --verbose=2 Velas.app
           codesign -dv Velas.app 2>&1 | grep -E 'Identifier|Signature|TeamIdentifier' || true
           open Velas.app
@@ -151,12 +155,12 @@ jobs:
           echo "título de la ventana: $titulo"
           screencapture -x capturas/mac.png || echo 'sin captura'
           pkill -f 'Velas.app/Contents/MacOS' || true
-          # Leer el título pide un permiso de accesibilidad que el Mac de GitHub puede no dar: si no
-          # se pudo leer, basta con que la app siga abierta (lo de arriba) y queda la captura.
+          # Sin título no hay prueba de que el sitio cargó: que el proceso siga vivo no basta (podría
+          # ser una ventana en blanco). Leerlo pide el permiso de accesibilidad que el Mac de GitHub
+          # da; si un día deja de darlo, este paso falla y hay que mirar capturas/mac.png.
           case "$titulo" in
             *'· Velas'*) ;;
-            '') echo 'no se pudo leer el título de la ventana: revisar capturas/mac.png' ;;
-            *) echo "la ventana no llegó a mostrar el sitio (título: '$titulo')"; exit 1 ;;
+            *) echo "la ventana no llegó a mostrar el sitio, o no se pudo leer su título (título: '$titulo')"; exit 1 ;;
           esac
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
