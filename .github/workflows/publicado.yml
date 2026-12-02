@@ -1,7 +1,9 @@
 # Prueba los instaladores tal como le llegan a quien los baja de https://velas.micapi.com: los
 # descarga, compara su suma con SHA256SUMS, les pone la marca que deja un navegador (cuarentena en
-# Mac, «Mark of the Web» en Windows) y los abre, para ver qué aviso muestra el sistema. La captura
-# de cada uno queda como artefacto: es la evidencia de lo que explica la landing.
+# Mac, «Mark of the Web» en Windows) y los abre, para ver qué aviso muestra el sistema; después los
+# permite, como haría esa persona, y espera a que la ventana muestre el sitio. Corre en un Mac con
+# Apple Silicon y en uno con Intel, y en Windows Server 2025 y 2022 (las bases de Windows 11 y 10).
+# Las capturas quedan como artefacto: son la evidencia de lo que explica la landing.
 #
 # Se lanza a mano (Actions → Publicado → Run workflow) o al subir una rama ci/… que toque este archivo.
 name: Publicado
@@ -20,9 +22,15 @@ env:
 
 jobs:
   mac:
-    name: Mac (.dmg con cuarentena)
-    runs-on: macos-latest
+    name: Mac ${{ matrix.nombre }} (.dmg con cuarentena)
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nombre: Apple Silicon, os: macos-latest, sufijo: arm }
+          - { nombre: Intel, os: macos-15-intel, sufijo: intel }
     steps:
       - name: Bajar y comparar la suma
         run: |
@@ -33,6 +41,7 @@ jobs:
           grep "$archivo" SHA256SUMS | shasum -a 256 -c -
           echo "archivo=$archivo" >> "$GITHUB_ENV"
           sw_vers
+          uname -m
       - name: Abrir como recién bajada con Safari
         run: |
           cd "$RUNNER_TEMP"
@@ -74,17 +83,23 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: publicado-mac
+          name: publicado-mac-${{ matrix.sufijo }}
           path: ${{ runner.temp }}/capturas/
           if-no-files-found: warn
           retention-days: 30
 
   windows:
-    name: Windows (.exe con marca de internet)
-    runs-on: windows-latest
+    name: Windows ${{ matrix.nombre }} (.exe con marca de internet)
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nombre: Server 2025, os: windows-latest, sufijo: '2025' }
+          - { nombre: Server 2022, os: windows-2022, sufijo: '2022' }
     steps:
-      - name: Bajar, comparar la suma y abrir como recién bajado
+      - name: Bajar, comparar la suma, abrir como recién bajado, instalar y abrir la app
         shell: pwsh
         working-directory: ${{ runner.temp }}
         run: |
@@ -115,10 +130,31 @@ jobs:
           Start-Sleep -Seconds 15
           Capturar 'windows-al-abrir'
           "ventanas: $((Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { $_.ProcessName + '=' + $_.MainWindowTitle }) -join ' | ')"
+          # «Ejecutar de todas formas» le quita la marca al archivo: aquí se le quita igual, y se
+          # instala (por usuario, sin administrador) y se abre la app instalada.
+          Get-Process smartscreen -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Unblock-File $archivo
+          Start-Process (Resolve-Path $archivo).Path -ArgumentList '/S' -Wait
+          $carpeta = Join-Path $env:LOCALAPPDATA 'Velas'
+          $exe = Get-ChildItem $carpeta -Filter *.exe -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch 'uninstall' } | Select-Object -First 1
+          if (-not $exe) { throw "el instalador no dejó la app en $carpeta" }
+          $p = Start-Process $exe.FullName -PassThru
+          $titulo = ''
+          foreach ($i in 1..30) {
+            Start-Sleep -Seconds 2
+            $p.Refresh()
+            if ($p.HasExited) { throw "Velas se cerró sola (código $($p.ExitCode))" }
+            $titulo = (Get-Process -Id $p.Id).MainWindowTitle
+            if ($titulo -match '· Velas') { break }
+          }
+          "título de la ventana: $titulo"
+          Capturar 'windows-abierta'
+          Stop-Process -Id $p.Id -Force
+          if ($titulo -notmatch '· Velas') { throw "la ventana no llegó a mostrar el sitio (título: '$titulo')" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: publicado-windows
+          name: publicado-windows-${{ matrix.sufijo }}
           path: ${{ runner.temp }}/capturas/
           if-no-files-found: warn
           retention-days: 30
