@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Velas · Instalar</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0d1117; color: #d7dde5; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 28px 20px 48px; }
+  h1 { font-size: 26px; margin: 0 0 4px; color: #fff; }
+  h2 { font-size: 18px; margin: 0 0 6px; color: #fff; }
+  p, li { color: #c4ccd6; margin: 6px 0; }
+  .muted { color: #8b949e; font-size: 14px; }
+  a { color: #4aa3ff; }
+  ol, ul { padding-left: 22px; margin: 6px 0; }
+  section { border: 1px solid #222a36; border-radius: 10px; padding: 16px 18px; margin: 16px 0; background: #111720; }
+  section.mio { border-color: #4aa3ff; }
+  .tag { display: none; margin-left: 8px; font-size: 12px; font-weight: 400; color: #4aa3ff; border: 1px solid #4aa3ff; border-radius: 999px; padding: 1px 8px; vertical-align: middle; }
+  section.mio .tag { display: inline-block; }
+  button, .btn { display: inline-block; font: inherit; font-weight: 600; color: #0d1117; background: #4aa3ff; border: 0; border-radius: 8px; padding: 9px 18px; cursor: pointer; text-decoration: none; }
+  button:hover, .btn:hover { background: #6bb5ff; }
+  .files { list-style: none; padding: 0; }
+  .files li { margin: 12px 0; }
+  .files .btn { margin-right: 10px; }
+  code { background: #1b2330; border-radius: 4px; padding: 1px 6px; font-size: 14px; color: #d7dde5; }
+  kbd { border: 1px solid #3a4352; border-radius: 4px; padding: 0 5px; font: inherit; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Instalar Velas</h1>
+  <p class="muted">Gratis, sin cuenta y sin anuncios. Instalada queda con su propio ícono y su propia
+  ventana; es la misma Velas de la web y se actualiza sola.</p>
+
+  <section id="ya" hidden>
+    <h2>Ya la tienes instalada</h2>
+    <p>Estás usando Velas como aplicación en este equipo.</p>
+  </section>
+
+  <section id="directo" class="mio" hidden>
+    <h2>Instalarla ahora</h2>
+    <p>Este navegador puede instalarla directamente.</p>
+    <p><button id="instBtn" type="button">Instalar Velas</button> <span id="instMsg" class="muted" role="status"></span></p>
+  </section>
+
+  <div id="sistemas">
+  <section data-so="windows">
+    <h2>Windows <span class="tag">tu equipo</span></h2>
+    <p id="tiendaWin" hidden><a class="btn" id="tiendaWinA" href="#" target="_blank" rel="noopener">Obtener en Microsoft Store</a></p>
+    <ol>
+      <li>Abre <a href="./">Velas</a> en Edge, Chrome o Brave.</li>
+      <li>En la barra de direcciones, a la derecha, pulsa el ícono de instalar, o entra al menú
+      <kbd>⋯</kbd> → «Aplicaciones» / «Guardar y compartir» → «Instalar Velas».</li>
+      <li>Queda en el menú Inicio; desde ahí se puede anclar a la barra de tareas.</li>
+    </ol>
+  </section>
+
+  <section data-so="mac">
+    <h2>Mac <span class="tag">tu equipo</span></h2>
+    <ol>
+      <li><b>Safari</b> (macOS 14 Sonoma o más nuevo): abre <a href="./">Velas</a> y elige
+      «Archivo» → «Agregar al Dock».</li>
+      <li><b>Chrome, Edge o Brave</b>: abre <a href="./">Velas</a> y pulsa el ícono de instalar de
+      la barra de direcciones.</li>
+    </ol>
+    <p class="muted">Queda en el Dock y en Launchpad, como cualquier otra aplicación.</p>
+  </section>
+
+  <section data-so="linux">
+    <h2>Linux <span class="tag">tu equipo</span></h2>
+    <ul class="files">
+      <li><a class="btn" href="descargas/Velas_1.0.0_amd64.deb" download>Descargar .deb</a>
+        Debian 12, Ubuntu 22.04, Mint 21 y más nuevos. Se instala con doble clic, o con
+        <code>sudo apt install ./Velas_1.0.0_amd64.deb</code></li>
+      <li><a class="btn" href="descargas/Velas-1.0.0-1.x86_64.rpm" download>Descargar .rpm</a>
+        Fedora y derivadas. Doble clic, o <code>sudo dnf install ./Velas-1.0.0-1.x86_64.rpm</code></li>
+      <li><a class="btn" href="descargas/Velas_1.0.0_amd64.AppImage" download>Descargar AppImage</a>
+        Otras distribuciones de 2022 en adelante, sin instalar: dale permiso de ejecución (clic derecho →
+        Propiedades → «Ejecutable como programa») y ábrelo.</li>
+    </ul>
+    <p class="muted">Para equipos de 64 bits (x86_64). Las sumas de comprobación están en
+    <a href="descargas/SHA256SUMS">SHA256SUMS</a>.</p>
+  </section>
+
+  <section data-so="android">
+    <h2>Android <span class="tag">tu equipo</span></h2>
+    <p id="tiendaAnd" hidden><a class="btn" id="tiendaAndA" href="#" target="_blank" rel="noopener">Obtener en Google Play</a></p>
+    <ol>
+      <li>Abre <a href="./">Velas</a> en Chrome o Brave.</li>
+      <li>Menú <kbd>⋮</kbd> → «Agregar a pantalla principal» / «Instalar app».</li>
+    </ol>
+  </section>
+
+  <section data-so="ios">
+    <h2>iPhone y iPad <span class="tag">tu equipo</span></h2>
+    <ol>
+      <li>Abre <a href="./">Velas</a> en Safari.</li>
+      <li>Botón Compartir → «Agregar a inicio».</li>
+    </ol>
+  </section>
+  </div>
+
+  <p class="muted">Lo que guardas (lista, pestañas, dibujos y ajustes) queda en cada equipo y no se
+  sincroniza entre ellos. <a href="privacidad.html">Política de privacidad</a>.</p>
+  <p class="muted"><a href="./">Volver a Velas</a></p>
+</main>
+<script>
+(() => {
+  'use strict';
+  // Tiendas: mientras estén vacías no se muestran. Al publicar, pegar aquí la dirección de la ficha.
+  const TIENDAS = { windows: '', android: '' };
+  const $ = (id) => document.getElementById(id);
+  if (TIENDAS.windows) { $('tiendaWinA').href = TIENDAS.windows; $('tiendaWin').hidden = false; }
+  if (TIENDAS.android) { $('tiendaAndA').href = TIENDAS.android; $('tiendaAnd').hidden = false; }
+
+  // El sistema de quien mira va primero y resaltado.
+  const ua = navigator.userAgent;
+  const so = /Android/.test(ua) ? 'android'
+    : /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'ios'
+    : /Windows/.test(ua) ? 'windows'
+    : /Macintosh|Mac OS X/.test(ua) ? 'mac'
+    : /Linux|X11|CrOS/.test(ua) ? 'linux' : null;
+  const mia = so && document.querySelector(`[data-so="${so}"]`);
+  if (mia) { mia.classList.add('mio'); $('sistemas').prepend(mia); }
+
+  // Dentro de la app (de escritorio, de tienda o ya instalada desde el navegador) no hay nada que instalar.
+  const instalada = !!window.velasEscritorio || navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  if (instalada) { $('ya').hidden = false; return; }
+
+  // Chrome, Edge y Brave avisan cuando pueden instalarla: ahí aparece el botón.
+  let oferta = null;
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); oferta = e; $('directo').hidden = false; });
+  $('instBtn').addEventListener('click', async () => {
+    // El aviso del navegador sirve una sola vez: si se cierra sin instalar, queda el ícono de la barra.
+    const luego = 'También puedes hacerlo con el ícono de instalar de la barra de direcciones.';
+    if (!oferta) { $('instMsg').textContent = luego; return; }
+    const o = oferta; oferta = null;
+    o.prompt();
+    const r = await o.userChoice;
+    $('instMsg').textContent = r.outcome === 'accepted' ? 'Instalando…' : luego;
+  });
+  addEventListener('appinstalled', () => { $('directo').hidden = true; $('ya').hidden = false; });
+})();
+</script>
+</body>
+</html>

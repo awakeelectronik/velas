@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Velas</title>
+<style>
+  html, body { height: 100%; margin: 0; background: #0d1117; color: #c9d1dc; font: 14px/1.4 system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+  svg { width: 72px; height: 72px; }
+  p { margin: 0; color: #7d8796; }
+  button { font: inherit; color: #c9d1dc; background: #141a23; border: 1px solid #222a36; border-radius: 6px; padding: 7px 16px; cursor: pointer; }
+  button:hover { border-color: #4aa3ff; }
+</style>
+</head>
+<body>
+<!-- Portada de la app de escritorio: se ve un instante mientras abre el sitio, y es lo que queda
+     si la primera vez no hay red (después el sitio abre solo: su service worker guarda la cáscara). -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true">
+  <rect width="64" height="64" rx="12" fill="#0d1117"/>
+  <path d="M20 8v48M44 12v44" stroke="#7d8796" stroke-width="3" stroke-linecap="round"/>
+  <rect x="13" y="20" width="14" height="24" rx="2" fill="#26a69a"/>
+  <rect x="37" y="24" width="14" height="20" rx="2" fill="#ef5350"/>
+</svg>
+<p id="msg">Abriendo Velas…</p>
+<button id="again" type="button" hidden>Reintentar</button>
+<script>
+  const SITIO = window.velasEscritorio.sitio; // lo pone la cáscara (src/main.rs)
+  const msg = document.getElementById('msg'), again = document.getElementById('again');
+  function abrir() {
+    msg.textContent = 'Abriendo Velas…'; again.hidden = true;
+    let vista = false;
+    try { vista = !!localStorage.getItem('abierta'); } catch { /* sin almacenamiento */ }
+    if (vista) return location.replace(SITIO);
+    fetch(SITIO, { mode: 'no-cors', cache: 'no-store' }).then(() => {
+      try { localStorage.setItem('abierta', '1'); } catch { /* sin almacenamiento */ }
+      location.replace(SITIO);
+    }).catch(() => {
+      msg.textContent = 'Sin conexión: la primera vez Velas necesita internet.';
+      again.hidden = false;
+    });
+  }
+  again.onclick = abrir;
+  abrir();
+</script>
+</body>
+</html>

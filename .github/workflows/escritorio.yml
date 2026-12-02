@@ -1,0 +1,170 @@
+# Compila los instaladores de Velas para Windows (.exe) y Mac (.dmg) desde escritorio/, que es la
+# misma cáscara de Linux. Los de Linux salen de escritorio/construir.sh, en cualquier PC con Docker;
+# estos dos piden un Windows y un Mac, y aquí los pone GitHub.
+#
+# Se lanza a mano (Actions → Escritorio → Run workflow), al subir una etiqueta escritorio-v* o al
+# subir una rama ci/… (para probar un cambio de la cáscara sin etiquetar). Cada sistema instala lo
+# que compiló, lo abre y espera a que cargue el sitio: si la ventana no llega a mostrar Velas, el
+# trabajo falla. Los instaladores y una captura de cada uno quedan como artefactos del trabajo; de
+# ahí se bajan y se suben al servidor con deploy/subir-escritorio.sh.
+name: Escritorio
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['escritorio-v*']
+    branches: ['ci/**']
+
+permissions:
+  contents: read
+
+env:
+  # Las mismas versiones fijas de escritorio/Dockerfile.
+  RUST: 1.100.1
+  TAURI_CLI: 2.13.0
+
+jobs:
+  compilar:
+    name: ${{ matrix.nombre }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nombre: Windows
+            os: windows-latest
+            destino: x86_64-pc-windows-msvc
+            paquete: nsis
+            cli: cargo-tauri-x86_64-pc-windows-msvc.zip
+            cli_sha256: bc23ef46bd4fa12d8492a7b47c671b3da91aaff1599d127a39782d6fbd87d154
+          - nombre: Mac
+            os: macos-latest
+            destino: universal-apple-darwin
+            paquete: dmg
+            cli: cargo-tauri-aarch64-apple-darwin.zip
+            cli_sha256: 222e3bf173cb79d80075dcabdc8df6c4def0776bdcd9229893cb410c64b635f4
+    defaults:
+      run:
+        shell: bash
+        working-directory: escritorio
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Rust ${{ env.RUST }}
+        run: |
+          rustup toolchain install "$RUST" --profile minimal --no-self-update
+          rustup default "$RUST"
+          if [ "${{ matrix.nombre }}" = Mac ]; then
+            rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          fi
+
+      - name: cargo-tauri ${{ env.TAURI_CLI }}
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/cargo-tauri.zip" \
+            "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v${TAURI_CLI}/${{ matrix.cli }}"
+          suma() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
+          echo "${{ matrix.cli_sha256 }}  $RUNNER_TEMP/cargo-tauri.zip" | suma -c -
+          mkdir -p "$HOME/.cargo/bin"
+          unzip -o "$RUNNER_TEMP/cargo-tauri.zip" -d "$HOME/.cargo/bin"
+          chmod +x "$HOME/.cargo/bin/cargo-tauri"* || true
+          cargo tauri --version
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            escritorio/target
+          key: escritorio-${{ matrix.destino }}-${{ env.RUST }}-${{ hashFiles('escritorio/Cargo.lock') }}
+
+      - name: Compilar
+        run: |
+          rm -rf "target/${{ matrix.destino }}/release/bundle"
+          cargo tauri build --target "${{ matrix.destino }}" --bundles "${{ matrix.paquete }}" -- --locked
+          mkdir -p "$RUNNER_TEMP/salida"
+          if [ "${{ matrix.nombre }}" = Windows ]; then
+            cp "target/${{ matrix.destino }}/release/bundle/nsis/"*-setup.exe "$RUNNER_TEMP/salida/"
+          else
+            cp "target/${{ matrix.destino }}/release/bundle/dmg/"*.dmg "$RUNNER_TEMP/salida/"
+          fi
+          ls -l "$RUNNER_TEMP/salida"
+
+      # Windows: instala en silencio (por usuario, sin permisos de administrador), abre la app y
+      # espera a que el título de la ventana sea el del sitio («precio SÍMBOLO · Velas»).
+      - name: Probar en Windows
+        if: matrix.nombre == 'Windows'
+        shell: pwsh
+        working-directory: ${{ runner.temp }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $instalador = Get-ChildItem salida/*-setup.exe | Select-Object -First 1
+          Start-Process $instalador.FullName -ArgumentList '/S' -Wait
+          $carpeta = Join-Path $env:LOCALAPPDATA 'Velas'
+          $exe = Get-ChildItem $carpeta -Filter *.exe | Where-Object { $_.Name -notmatch 'uninstall' } | Select-Object -First 1
+          if (-not $exe) { throw "el instalador no dejó la app en $carpeta" }
+          "instalada: $($exe.FullName) ($([math]::Round($exe.Length / 1MB, 1)) MB)"
+          $p = Start-Process $exe.FullName -PassThru
+          $titulo = ''
+          foreach ($i in 1..30) {
+            Start-Sleep -Seconds 2
+            $p.Refresh()
+            if ($p.HasExited) { throw "Velas se cerró sola (código $($p.ExitCode))" }
+            $titulo = (Get-Process -Id $p.Id).MainWindowTitle
+            if ($titulo -match '· Velas') { break }
+          }
+          "título de la ventana: $titulo"
+          New-Item -ItemType Directory -Force capturas | Out-Null
+          try {
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $r = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $bmp = New-Object System.Drawing.Bitmap $r.Width, $r.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($r.Left, $r.Top, 0, 0, $bmp.Size)
+            $bmp.Save((Join-Path (Get-Location) 'capturas/windows.png'))
+          } catch { "sin captura: $_" }
+          Stop-Process -Id $p.Id -Force
+          if ($titulo -notmatch '· Velas') { throw "la ventana no llegó a mostrar el sitio (título: '$titulo')" }
+
+      # Mac: revisa la firma local y las dos arquitecturas, saca la app del .dmg como lo haría
+      # quien la instala, la abre y espera a que la ventana muestre el sitio.
+      - name: Probar en Mac
+        if: matrix.nombre == 'Mac'
+        working-directory: ${{ runner.temp }}
+        run: |
+          dmg=$(ls salida/*.dmg | head -1)
+          mkdir -p capturas montaje
+          hdiutil attach "$dmg" -nobrowse -readonly -mountpoint montaje
+          ls -la montaje
+          cp -R montaje/Velas.app .
+          hdiutil detach montaje
+          lipo -archs Velas.app/Contents/MacOS/*
+          codesign --verify --deep --strict --verbose=2 Velas.app
+          codesign -dv Velas.app 2>&1 | grep -E 'Identifier|Signature|TeamIdentifier' || true
+          open Velas.app
+          titulo=''
+          for i in $(seq 1 30); do
+            sleep 2
+            pgrep -f 'Velas.app/Contents/MacOS' >/dev/null || { echo 'Velas se cerró sola'; exit 1; }
+            titulo=$(osascript -e 'tell application "System Events" to get title of first window of (first process whose bundle identifier is "com.micapi.velas")' 2>/dev/null || true)
+            case "$titulo" in *'· Velas'*) break ;; esac
+          done
+          echo "título de la ventana: $titulo"
+          screencapture -x capturas/mac.png || echo 'sin captura'
+          pkill -f 'Velas.app/Contents/MacOS' || true
+          # Leer el título pide un permiso de accesibilidad que el Mac de GitHub puede no dar: si no
+          # se pudo leer, basta con que la app siga abierta (lo de arriba) y queda la captura.
+          case "$titulo" in
+            *'· Velas'*) ;;
+            '') echo 'no se pudo leer el título de la ventana: revisar capturas/mac.png' ;;
+            *) echo "la ventana no llegó a mostrar el sitio (título: '$titulo')"; exit 1 ;;
+          esac
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: velas-${{ matrix.nombre }}
+          path: |
+            ${{ runner.temp }}/salida/
+            ${{ runner.temp }}/capturas/
+          if-no-files-found: warn
+          retention-days: 30

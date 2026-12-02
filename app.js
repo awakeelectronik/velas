@@ -1,0 +1,1859 @@
+// Velas: gráfica liviana con medias móviles, Squeeze Momentum y ADX sobre datos públicos de Binance.
+(() => {
+  'use strict';
+  const LWC = LightweightCharts;
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- Constantes ----------
+  const INTERVALS = [['1m', '1m'], ['5m', '5m'], ['15m', '15m'], ['1h', '1h'], ['4h', '4h'], ['1d', '1D'], ['1w', '1S']];
+  const IV_MS = { '1m': 6e4, '5m': 3e5, '15m': 9e5, '1h': 36e5, '4h': 144e5, '1d': 864e5, '1w': 6048e5 };
+  // Tres fuentes con la misma forma de datos; el símbolo dice cuál. "$AAPL" es la bolsa (Yahoo
+  // Finance a través del servidor propio; no hay stream, se refresca consultando), "AAPLUSDT.P" un
+  // contrato perpetuo de Binance Futuros (como en TradingView) y lo demás, Binance al contado.
+  // Mudanza a velas.andino.trade (2026-12): la dirección vieja redirige y se lleva lo guardado en el
+  // aparato (lista, ajustes, dibujos); la nueva lo toma solo si viene de allá y aún no tiene nada.
+  if (location.hostname === 'hipocondria.co') {
+    let s = null;
+    try { s = localStorage.getItem('velas.cfg.v1'); } catch { /* sin almacenamiento */ }
+    location.replace('https://velas.andino.trade/' + (s ? '#migrar=' + encodeURIComponent(s) : ''));
+    return;
+  }
+  if (location.hash.startsWith('#migrar=')) {
+    try {
+      if (document.referrer.startsWith('https://hipocondria.co/') && !localStorage.getItem('velas.cfg.v1')) localStorage.setItem('velas.cfg.v1', decodeURIComponent(location.hash.slice(8)));
+    } catch { /* sin almacenamiento o dato roto: arranca de cero */ }
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+  let API = location.protocol === 'file:' ? 'https://velas.andino.trade/api' : 'api';
+  try { API = localStorage.getItem('velas.api') || API; } catch { /* sin almacenamiento */ }
+  const MARKETS = {
+    spot: {
+      rest: ['https://data-api.binance.vision', 'https://api.binance.com'], path: '/api/v3/klines',
+      ws: ['wss://data-stream.binance.vision', 'wss://stream.binance.com:9443'],
+    },
+    perp: { rest: ['https://fapi.binance.com'], path: '/fapi/v1/klines', ws: ['wss://fstream.binance.com/market'] },
+    bolsa: { rest: [API], path: '/klines', ws: null },
+  };
+  const marketOf = (id) => (id[0] === '$' ? MARKETS.bolsa : id.endsWith('.P') ? MARKETS.perp : MARKETS.spot);
+  const rawOf = (id) => (id[0] === '$' ? id.slice(1) : id.replace(/\.P$/, ''));
+  const PAGE = 1000;      // velas por petición
+  const MAX_BARS = 5000;  // techo de historia en memoria
+  const MAX_TABS = 20;    // techo de pestañas abiertas
+  const QUOTES = ['USDT', 'USDC', 'FDUSD', 'TUSD', 'BTC', 'ETH', 'BNB', 'EUR', 'TRY', 'BRL', 'DAI'];
+  const TZ_SHIFT = -new Date().getTimezoneOffset() * 60; // la librería pinta en UTC
+
+  const COL = {
+    up: '#26a69a', down: '#ef5350', volUp: 'rgba(38,166,154,.28)', volDown: 'rgba(239,83,80,.28)',
+    sqz: ['#00e676', '#1f8a4c', '#ff1744', '#9c2b3a'],         // sube+, cae+, cae−, sube−
+    state: { '1': '#ffb300', '0': '#5c6675', '-1': '#4aa3ff' }, // compresión, liberado, sin compresión
+    adx: '#e6e9ee', diPlus: '#26a69a', diMinus: '#ef5350', level: '#7d8796',
+  };
+  const STATE_TXT = { '1': 'en compresión', '0': 'liberado', '-1': 'sin compresión' };
+
+  const DEFAULTS = {
+    symbol: 'BTCUSDT', interval: '4h',
+    ma: [
+      { on: true, type: 'EMA', len: 10, color: '#f5c542' },
+      { on: true, type: 'EMA', len: 55, color: '#4aa3ff' },
+      { on: true, type: 'EMA', len: 200, color: '#e05cff' },
+    ],
+    sqz: { bbLen: 20, bbMult: 2, kcLen: 20, kcMult: 1.5, useTR: true, lazyBear: true },
+    adx: { len: 14, smooth: 14, mode: 'wilder', level: 23, di: false },
+    volume: true, log: false, side: !matchMedia('(max-width: 760px)').matches, // en el teléfono la lista arranca cerrada
+    fib: { // niveles de las dos herramientas de Fibonacci
+      ret: [
+        { on: false, v: 0, color: '#787b86' }, { on: true, v: 0.236, color: '#f23645' },
+        { on: true, v: 0.382, color: '#ff9800' }, { on: false, v: 0.5, color: '#4caf50' },
+        { on: true, v: 0.618, color: '#089981' }, { on: true, v: 0.786, color: '#00bcd4' },
+        { on: false, v: 1, color: '#787b86' }, { on: false, v: 1.618, color: '#2962ff' },
+      ],
+      phy: [{ on: true, v: 1.618, color: '#2962ff' }, { on: false, v: 3.618, color: '#9c27b0' }, { on: true, v: 1.272, color: '#ff9800' }],
+    },
+    drawDef: { // opciones con que nace cada dibujo: las últimas que se le pusieron a uno de su clase
+      line: { color: '#4aa3ff', w: 2, ext: false }, hline: { color: '#4aa3ff', w: 1, lab: true },
+      rect: { color: '#4aa3ff', w: 1, fill: true, ext: false }, text: { color: '#c9d1dc', size: 13 }, rule: {},
+      ret: { lab: true, guide: true, ext: false }, phy: { lab: true, guide: true, shade: true, ext: false },
+      long: { acct: 1000, risk: 1 }, short: { acct: 1000, risk: 1 }, // capital y % de él que se arriesga hasta el stop
+    },
+  };
+  // Lista de seguimiento inicial: secciones con sus símbolos. El usuario la reorganiza a su gusto.
+  const SEED = [
+    ['Índices', ['$SPY', '$SPX']],
+    ['Acciones', ['$GOOGL', '$LMND', '$SHOP', '$TSLA', '$AAPL', '$NFLX']],
+    ['Materias primas', ['$GOLD', '$USOIL']],
+    ['Cripto', ['ETHUSDT', 'LTCUSDT', 'BTCUSDT', 'SOLUSDT', 'ONDOUSDT']],
+  ];
+
+  // ---------- Configuración persistente ----------
+  const STORE = 'velas.cfg.v1';
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  function merge(base, over) {
+    if (Array.isArray(base)) return Array.isArray(over) ? base.map((b, i) => merge(b, over[i])) : base; // las medias conservan su forma
+    if (base && typeof base === 'object') {
+      const out = {};
+      for (const k of Object.keys(base)) out[k] = merge(base[k], over ? over[k] : undefined);
+      return out;
+    }
+    return typeof over === typeof base ? over : base;
+  }
+  const SYM_RE = /^(\$[A-Z0-9^][A-Z0-9^=.-]{0,19}|[A-Z0-9]{2,30}(\.P)?)$/;
+  function cleanLists(raw) { // la lista guardada, sin basura ni repetidos
+    const seen = new Set();
+    return raw.filter((l) => l && typeof l.name === 'string').map((l) => ({
+      name: l.name.trim().slice(0, 40) || 'Lista', open: l.open !== false,
+      items: (Array.isArray(l.items) ? l.items : []).filter((x) => typeof x === 'string' && SYM_RE.test(x) && !seen.has(x) && seen.add(x)),
+    }));
+  }
+  function seedLists(oldFavs) { // primera vez: la lista inicial más los favoritos que ya hubiera
+    const lists = SEED.map(([name, items]) => ({ name, open: true, items: [...items] }));
+    const have = new Set(lists.flatMap((l) => l.items));
+    for (const x of oldFavs) if (typeof x === 'string' && SYM_RE.test(x) && !have.has(x)) lists[x.endsWith('.P') || x[0] === '$' ? 1 : 3].items.push(x);
+    return lists;
+  }
+  // Un dibujo guardado: su clase (k), dos puntos (hora real en segundos y precio; en los de un solo
+  // punto, hline y text, los dos son el mismo) y sus opciones, que son las de DEFAULTS.drawDef más
+  // ivs = las temporalidades en que se ve (si falta, en todas). ext = sigue hasta el borde derecho;
+  // lab = etiquetas de nivel (Fibonacci) o el precio (línea horizontal); guide = la línea entre los
+  // dos puntos; shade = sombreado entre los niveles (PHY); w = grosor; fill = relleno; size = tamaño
+  // de letra; text = lo escrito. Posición larga o corta (long, short): p1 = entrada, p2 = objetivo,
+  // sl = stop, t1 y t2 = dónde empieza y termina; acct = capital y risk = % de él que se pierde en el stop.
+  const ONE_POINT = { hline: true, text: true };
+  const POS = { long: true, short: true };
+  function cleanDraw(d) {
+    const def = d && Object.hasOwn(DEFAULTS.drawDef, d.k) && DEFAULTS.drawDef[d.k];
+    if (!def || ![d.t1, d.p1, d.t2, d.p2].every(Number.isFinite)) return null;
+    const o = { k: d.k, t1: d.t1, p1: d.p1, t2: d.t2, p2: d.p2 };
+    const ivs = Array.isArray(d.ivs) ? INTERVALS.map((x) => x[0]).filter((iv) => d.ivs.includes(iv)) : [];
+    if (ivs.length && ivs.length < INTERVALS.length) o.ivs = ivs;
+    for (const key of Object.keys(def)) {
+      const v = d[key];
+      o[key] = key === 'color' ? (/^#[0-9a-f]{6}$/i.test(v) ? v : def.color)
+        : key === 'w' ? (v >= 1 && v <= 6 ? Math.round(v) : def.w)
+        : key === 'size' ? (v >= 8 && v <= 48 ? Math.round(v) : def.size)
+        : key === 'acct' ? (v >= 1 && v <= 1e12 ? v : def.acct)
+        : key === 'risk' ? (v >= 0.01 && v <= 100 ? v : def.risk)
+        : typeof v === 'boolean' ? v : def[key];
+    }
+    if (POS[d.k]) {
+      if (!Number.isFinite(d.sl)) return null;
+      o.sl = d.sl;
+    }
+    if (d.k === 'text') {
+      o.text = typeof d.text === 'string' ? d.text.trim().slice(0, 120) : '';
+      if (!o.text) return null;
+    }
+    return o;
+  }
+  function loadCfg() {
+    let raw = {};
+    try { raw = JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch { /* guardado ilegible */ }
+    const c = merge(clone(DEFAULTS), raw);
+    c.lists = Array.isArray(raw.lists) ? cleanLists(raw.lists) : seedLists(Array.isArray(raw.favs) ? raw.favs : []);
+    if (Array.isArray(raw.lists) && !(raw.v >= 2)) toBolsa(c.lists);
+    c.v = 2;
+    c.names = {}; // nombres que da la bolsa (Apple Inc.), para la lista
+    if (raw.names && typeof raw.names === 'object') {
+      for (const k of Object.keys(raw.names)) if (SYM_RE.test(k) && typeof raw.names[k] === 'string') c.names[k] = raw.names[k].slice(0, 60);
+    }
+    c.draws = {}; // dibujos por símbolo
+    if (raw.draws && typeof raw.draws === 'object') {
+      for (const s of Object.keys(raw.draws)) {
+        if (!SYM_RE.test(s) || !Array.isArray(raw.draws[s])) continue;
+        const ok = raw.draws[s].map(cleanDraw).filter(Boolean);
+        if (ok.length) c.draws[s] = ok;
+      }
+    }
+    if (typeof c.symbol !== 'string' || !SYM_RE.test(c.symbol)) c.symbol = DEFAULTS.symbol;
+    if (!IV_MS[c.interval]) c.interval = DEFAULTS.interval;
+    // Pestañas: cada una, su símbolo y su temporalidad. symbol e interval son los de la que se ve
+    // (cfg.tab); antes de que hubiera pestañas eran la única gráfica, y de ahí sale la primera.
+    c.tabs = (Array.isArray(raw.tabs) ? raw.tabs : []).filter((t) => t && typeof t.s === 'string' && SYM_RE.test(t.s) && IV_MS[t.iv])
+      .slice(0, MAX_TABS).map((t) => ({ s: t.s, iv: t.iv }));
+    if (!c.tabs.length) c.tabs.push({ s: c.symbol, iv: c.interval });
+    c.tab = Number.isInteger(raw.tab) && raw.tab >= 0 && raw.tab < c.tabs.length ? raw.tab : 0;
+    c.symbol = c.tabs[c.tab].s; c.interval = c.tabs[c.tab].iv;
+    return c;
+  }
+  // La primera lista se sembró con perpetuos de Binance porque aún no había bolsa: pasan a la bolsa,
+  // junto con los dos símbolos de la lista original que Binance no tenía.
+  const V1_PERPS = {
+    'SPYUSDT.P': ['$SPY', '$SPX'], 'GOOGLUSDT.P': ['$GOOGL', '$LMND'], 'SHOPUSDT.P': ['$SHOP'], 'TSLAUSDT.P': ['$TSLA'],
+    'AAPLUSDT.P': ['$AAPL'], 'NFLXUSDT.P': ['$NFLX'], 'XAUUSDT.P': ['$GOLD'], 'CLUSDT.P': ['$USOIL'],
+  };
+  function toBolsa(lists) {
+    const have = new Set(lists.flatMap((l) => l.items));
+    for (const l of lists) l.items = l.items.flatMap((x) => (V1_PERPS[x] || [x]).filter((y) => y === x || !have.has(y)));
+  }
+  let cfg = loadCfg();
+  const save = () => { try { localStorage.setItem(STORE, JSON.stringify(cfg)); } catch { /* modo privado */ } };
+
+  // ---------- Estado ----------
+  const D = { ms: [], t: [], o: [], h: [], l: [], c: [], v: [] }; // velas (ms = apertura en ms; t = tiempo de la gráfica)
+  let I = { ma: [], sqz: null, adx: null };                        // indicadores calculados
+  let precision = 2, sqzPrecision = 2;
+  let loadSeq = 0;        // orden de las cargas pedidas: solo la última se aplica
+  let gen = 0;            // cambia al mostrar otro símbolo/temporalidad; invalida historia y rellenos en vuelo
+  let moreBusy = null, noMore = false, moreAfter = 0; // moreBusy: testigo de la carga de historia en curso
+  let legendIdx = -1, hoverTime = null;
+  let meta = null;        // lo que la bolsa cuenta del símbolo: nombre, plaza, si está abierta y hora del último negocio
+
+  // ---------- Gráfica ----------
+  const el = $('chart');
+  const chart = LWC.createChart(el, {
+    autoSize: true,
+    layout: {
+      background: { color: '#0d1117' }, textColor: '#8b95a5', fontSize: 11,
+      panes: { separatorColor: '#222a36', separatorHoverColor: 'rgba(120,140,170,.25)', enableResize: true },
+    },
+    grid: { vertLines: { color: '#151b24' }, horzLines: { color: '#151b24' } },
+    crosshair: {
+      mode: LWC.CrosshairMode.Normal,
+      vertLine: { color: '#4b5565', labelBackgroundColor: '#2a3340' },
+      horzLine: { color: '#4b5565', labelBackgroundColor: '#2a3340' },
+    },
+    rightPriceScale: { borderColor: '#222a36' },
+    // Las velas vacías del futuro (ver "El futuro") ya ocupan su lugar en el eje: que una vela nueva caiga en una de ellas también corre la vista.
+    timeScale: { borderColor: '#222a36', timeVisible: true, secondsVisible: false, rightOffset: 6, allowShiftVisibleRangeOnWhitespaceReplacement: true },
+    localization: { locale: 'es' },
+  });
+
+  const quiet = { priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false };
+  const candleS = chart.addSeries(LWC.CandlestickSeries, {
+    upColor: COL.up, downColor: COL.down, borderVisible: false, wickUpColor: COL.up, wickDownColor: COL.down,
+  }, 0);
+  const volS = chart.addSeries(LWC.HistogramSeries, { priceScaleId: 'vol', priceFormat: { type: 'volume' }, ...quiet }, 0);
+  chart.priceScale('vol', 0).applyOptions({ scaleMargins: { top: 0.84, bottom: 0 } });
+  const maS = cfg.ma.map((m, i) => chart.addSeries(LWC.LineSeries, { color: m.color, lineWidth: i === 2 ? 2 : 1, ...quiet }, 0));
+
+  // Squeeze y ADX comparten panel, uno encima del otro. El eje derecho es del ADX (su número
+  // importa); el histograma va en una escala propia sin eje y ocupa el mismo alto.
+  const IND_MARGINS = { top: 0.16, bottom: 0.06 };
+  const sqzS = chart.addSeries(LWC.HistogramSeries, { priceScaleId: 'sqz', ...quiet }, 1);
+  const zeroS = chart.addSeries(LWC.LineSeries, { priceScaleId: 'sqz', lineWidth: 3, ...quiet }, 1);
+
+  const adxS = chart.addSeries(LWC.LineSeries, { color: COL.adx, lineWidth: 2, priceLineVisible: false, crosshairMarkerVisible: false }, 1);
+  const diPS = chart.addSeries(LWC.LineSeries, { color: COL.diPlus, lineWidth: 1, ...quiet }, 1);
+  const diMS = chart.addSeries(LWC.LineSeries, { color: COL.diMinus, lineWidth: 1, ...quiet }, 1);
+  const levelLine = adxS.createPriceLine({ price: cfg.adx.level, color: COL.level, lineWidth: 1, lineStyle: LWC.LineStyle.Dashed, axisLabelVisible: false });
+  chart.priceScale('sqz', 1).applyOptions({ scaleMargins: IND_MARGINS });
+  chart.priceScale('right', 1).applyOptions({ scaleMargins: IND_MARGINS });
+  const futS = chart.addSeries(LWC.LineSeries, { ...quiet, autoscaleInfoProvider: () => null }, 0); // solo horas, sin valores: el futuro
+  const SERIES = [candleS, volS, ...maS, sqzS, zeroS, adxS, diPS, diMS, futS];
+
+  const panes = chart.panes();
+  const STRETCH = [3, 1.3]; // alto relativo de precio y de Squeeze + ADX
+  const BAR_PX = 8, RIGHT_GAP = 6;
+  panes.forEach((p, i) => p.setStretchFactor(STRETCH[i]));
+
+  // Vuelve la vista al estado inicial: escalas de precio en automático y las últimas velas a la
+  // derecha con el zoom por defecto. Con `layout`, además restaura el alto de los paneles.
+  function resetView(layout) {
+    if (layout) panes.forEach((p, i) => p.setStretchFactor(STRETCH[i]));
+    panes.forEach((_, i) => chart.priceScale('right', i).setAutoScale(true));
+    const n = D.t.length;
+    if (!n) return;
+    const bars = Math.max(60, Math.round((chart.paneSize(0).width || 1360) / BAR_PX));
+    chart.timeScale().setVisibleLogicalRange({ from: n + RIGHT_GAP - bars, to: n + RIGHT_GAP });
+  }
+
+  // ---------- Leyendas (una por panel) ----------
+  function mk(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
+  const LG = [0, 1].map(() => el.appendChild(mk('div', 'legend')));
+  const lg = {
+    title: LG[0].appendChild(mk('b')),
+    ohlc: LG[0].appendChild(mk('span')),
+    chg: LG[0].appendChild(mk('span')),
+    ma: cfg.ma.map(() => LG[0].appendChild(mk('span'))),
+    sqzName: LG[1].appendChild(mk('span')),
+    sqzVal: LG[1].appendChild(mk('span')),
+    sqzState: LG[1].appendChild(mk('span')),
+    adxName: LG[1].appendChild(mk('span')),
+    adxVal: LG[1].appendChild(mk('span', 'v')),
+    di: LG[1].appendChild(mk('span')),
+  };
+  function placeLegends() {
+    const base = el.getBoundingClientRect().top;
+    panes.forEach((p, i) => {
+      const pe = p.getHTMLElement();
+      if (pe) LG[i].style.top = (pe.getBoundingClientRect().top - base + 6) + 'px';
+    });
+  }
+  const ro = new ResizeObserver(placeLegends);
+  ro.observe(el);
+  panes.forEach((p) => { const pe = p.getHTMLElement(); if (pe) ro.observe(pe); });
+  el.addEventListener('pointerup', () => requestAnimationFrame(placeLegends));
+
+  const fmt = (x, p) => (x === x && x !== undefined ? x.toLocaleString('en-US', { minimumFractionDigits: p, maximumFractionDigits: p }) : '—');
+
+  function drawLegend(i) {
+    legendIdx = i;
+    const n = D.t.length;
+    if (!n || i < 0 || i >= n) return;
+    const c = D.c[i], prev = i > 0 ? D.c[i - 1] : D.o[i];
+    const pct = ((c - prev) / prev) * 100;
+    lg.title.textContent = `${label(cfg.symbol)}${meta && meta.exchange ? ' · ' + meta.exchange : ''} · ${ivLabel(cfg.interval)}`;
+    lg.ohlc.textContent = `A ${fmt(D.o[i], precision)}  Máx ${fmt(D.h[i], precision)}  Mín ${fmt(D.l[i], precision)}  C ${fmt(c, precision)}`;
+    lg.ohlc.className = c >= D.o[i] ? 'up' : 'down';
+    lg.chg.textContent = `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
+    lg.chg.className = pct >= 0 ? 'up' : 'down';
+    cfg.ma.forEach((m, k) => {
+      lg.ma[k].hidden = !m.on;
+      if (!m.on) return;
+      lg.ma[k].textContent = `${m.type} ${m.len}  ${fmt(I.ma[k] ? I.ma[k][i] : NaN, precision)}`;
+      lg.ma[k].style.color = m.color;
+    });
+
+    const s = cfg.sqz, v = I.sqz.val[i];
+    lg.sqzName.textContent = `Squeeze Momentum ${s.bbLen}/${s.bbMult}/${s.kcLen}/${s.kcMult}`;
+    lg.sqzVal.textContent = fmt(v, sqzPrecision);
+    lg.sqzVal.style.color = v === v ? COL.sqz[Ind.squeezePhase(I.sqz.val, i)] : '';
+    const st = I.sqz.state[i];
+    lg.sqzState.textContent = STATE_TXT[st] ? `● ${STATE_TXT[st]}` : '';
+    lg.sqzState.style.color = COL.state[st] || '';
+
+    const a = I.adx.adx[i], ap = i > 0 ? I.adx.adx[i - 1] : NaN;
+    lg.adxName.textContent = cfg.adx.mode === 'sma' ? `ADX and DI ${cfg.adx.len}` : `ADX ${cfg.adx.len}/${cfg.adx.smooth}`;
+    lg.adxVal.textContent = `${fmt(a, 2)}${a === a && ap === ap ? (a >= ap ? ' ▲' : ' ▼') : ''}`;
+    lg.di.hidden = !cfg.adx.di;
+    lg.di.textContent = `+DI ${fmt(I.adx.plus[i], 2)}  −DI ${fmt(I.adx.minus[i], 2)}`;
+  }
+
+  function indexOfTime(time) {
+    let lo = 0, hi = D.t.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (D.t[mid] === time) return mid;
+      if (D.t[mid] < time) lo = mid + 1; else hi = mid - 1;
+    }
+    return -1;
+  }
+  function legendTarget() { // vela bajo el cursor o, si no hay, la última
+    const j = hoverTime === null ? -1 : indexOfTime(hoverTime);
+    return j >= 0 ? j : D.t.length - 1;
+  }
+  let swapping = false; // se están cambiando las velas: los indicadores aún son de las anteriores
+  chart.subscribeCrosshairMove((p) => {
+    hoverTime = p && p.time !== undefined ? p.time : null;
+    if (swapping) return; // la librería avisa del cursor en mitad del cambio; la leyenda se pinta al terminar
+    const i = legendTarget();
+    if (i !== legendIdx) drawLegend(i);
+  });
+
+  // ---------- Cálculo y pintado ----------
+  const adxOpt = () => ({ len: cfg.adx.len, smooth: cfg.adx.smooth, mode: cfg.adx.mode });
+  const indKey = () => JSON.stringify([gen, D.ms.length, D.ms[0], cfg.ma, cfg.sqz, cfg.adx]); // con qué se calculó I
+  function compute() {
+    I.ma = cfg.ma.map((m) => (m.on ? (m.type === 'SMA' ? Ind.sma : Ind.ema)(D.c, m.len) : null));
+    I.sqz = Ind.squeeze(D.h, D.l, D.c, cfg.sqz);
+    I.adx = Ind.adx(D.h, D.l, D.c, adxOpt());
+    I.key = indKey();
+  }
+  // Un tick solo mueve la última vela: se rehace esa posición y no toda la historia (en un teléfono
+  // de gama media recalcular 5000 velas cada 1–2 s se come cuadros). Mismo resultado, bit a bit.
+  function computeTail() {
+    const ok = I.key === indKey()
+      && cfg.ma.every((m, k) => !m.on || (m.type === 'SMA' ? Ind.smaLast : Ind.emaLast)(D.c, m.len, I.ma[k]))
+      && Ind.squeezeLast(D.h, D.l, D.c, cfg.sqz, I.sqz)
+      && Ind.adxLast(D.h, D.l, D.c, adxOpt(), I.adx);
+    if (!ok) compute();
+  }
+  const P = { // un punto de cada serie para la vela i (null = sin valor todavía)
+    candle: (i) => ({ time: D.t[i], open: D.o[i], high: D.h[i], low: D.l[i], close: D.c[i] }),
+    vol: (i) => ({ time: D.t[i], value: D.v[i], color: D.c[i] >= D.o[i] ? COL.volUp : COL.volDown }),
+    line: (arr) => (i) => (arr && arr[i] === arr[i] ? { time: D.t[i], value: arr[i] } : null),
+    sqz: (i) => (I.sqz.val[i] === I.sqz.val[i] ? { time: D.t[i], value: I.sqz.val[i], color: COL.sqz[Ind.squeezePhase(I.sqz.val, i)] } : null),
+    zero: (i) => (I.sqz.state[i] > -2 ? { time: D.t[i], value: 0, color: COL.state[I.sqz.state[i]] } : null),
+  };
+  function plan() { // [serie, generador de puntos]
+    return [
+      [candleS, P.candle], [volS, P.vol],
+      ...maS.map((s, k) => [s, P.line(I.ma[k])]),
+      [sqzS, P.sqz], [zeroS, P.zero],
+      [adxS, P.line(I.adx.adx)], [diPS, P.line(I.adx.plus)], [diMS, P.line(I.adx.minus)],
+    ];
+  }
+  function renderAll() {
+    const n = D.t.length;
+    if (!n) return;
+    compute();
+    fitSqzPrecision();
+    for (const [s, f] of plan()) {
+      const pts = [];
+      for (let i = 0; i < n; i++) { const p = f(i); if (p) pts.push(p); }
+      s.setData(pts);
+    }
+    setFuture();
+    afterRender();
+  }
+  function renderTail() { // solo cambió la última vela
+    const i = D.t.length - 1;
+    if (i < 0) return;
+    computeTail();
+    for (const [s, f] of plan()) { const p = f(i); if (p) s.update(p); }
+    afterRender();
+  }
+  const label = (id) => (id[0] === '$' ? id.slice(1) : id);
+  const ivLabel = (iv) => INTERVALS.find((x) => x[0] === iv)[1];
+  function setTitle() { document.title = `${D.c.length ? fmt(D.c[D.c.length - 1], precision) + ' ' : ''}${label(cfg.symbol)} · Velas`; }
+  function afterRender() { drawLegend(legendTarget()); setTitle(); }
+
+  // Los ticks llegan cada 1–2 s; se agrupan y, con la pestaña oculta, solo se actualiza el título.
+  let flushTimer = 0, pendingFull = false;
+  function schedule(full) {
+    pendingFull = pendingFull || full;
+    if (!flushTimer) flushTimer = setTimeout(flush, 200);
+  }
+  function flush() {
+    flushTimer = 0;
+    if (document.hidden) { pendingFull = true; setTitle(); return; }
+    if (pendingFull) renderAll(); else renderTail();
+    pendingFull = false;
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    if (pendingFull) flush();
+    if (D.ms.length && !marketOf(cfg.symbol).ws) armPoll(0); // la bolsa deja de consultarse con la pestaña oculta
+  });
+
+  // ---------- Datos: REST ----------
+  async function fetchKlines(symbol, interval, extra) {
+    const m = marketOf(symbol);
+    let lastErr;
+    for (const host of m.rest) {
+      let res;
+      try {
+        res = await fetch(`${host}${m.path}?symbol=${encodeURIComponent(rawOf(symbol))}&interval=${interval}&limit=${PAGE}${extra || ''}`);
+      } catch (e) { lastErr = e; continue; }
+      if (res.status === 400) { const e = new Error('símbolo'); e.badSymbol = true; throw e; }
+      if (!res.ok) { lastErr = new Error('HTTP ' + res.status); continue; }
+      const j = await res.json();
+      if (Array.isArray(j)) return j;
+      j.rows.meta = j.meta; // la bolsa responde { rows, meta }
+      return j.rows;
+    }
+    throw lastErr || new Error('sin red');
+  }
+  function shiftFor(interval) { return IV_MS[interval] < 864e5 ? TZ_SHIFT : 0; }
+  function push(row, shift) {
+    D.ms.push(row[0]); D.t.push(row[0] / 1000 + shift);
+    D.o.push(+row[1]); D.h.push(+row[2]); D.l.push(+row[3]); D.c.push(+row[4]); D.v.push(+row[5]);
+  }
+  function setRows(rows, interval) {
+    for (const k in D) D[k].length = 0;
+    const shift = shiftFor(interval);
+    for (const r of rows) push(r, shift);
+  }
+  function detectPrecision(rows) {
+    let p = 0;
+    for (let i = Math.max(0, rows.length - 300); i < rows.length; i++) {
+      for (let f = 1; f <= 4; f++) {
+        const s = rows[i][f], dot = s.indexOf('.');
+        if (dot < 0) continue;
+        let e = s.length;
+        while (e > dot + 1 && s[e - 1] === '0') e--;
+        if (s[e - 1] !== '0') p = Math.max(p, e - dot - 1);
+      }
+    }
+    return Math.min(Math.max(p, 2), 8);
+  }
+  function applyPrecision() {
+    const pf = { type: 'price', precision, minMove: +(10 ** -precision).toFixed(precision) };
+    candleS.applyOptions({ priceFormat: pf });
+    maS.forEach((s) => s.applyOptions({ priceFormat: pf }));
+  }
+  function fitSqzPrecision() { // tres cifras significativas del momentum reciente, nunca menos que el precio
+    const v = I.sqz.val;
+    let m = 0;
+    for (let i = Math.max(0, v.length - 300); i < v.length; i++) if (Math.abs(v[i]) > m) m = Math.abs(v[i]);
+    const p = Math.min(10, Math.max(precision, m > 0 ? 2 - Math.floor(Math.log10(m)) : 0));
+    if (p === sqzPrecision) return;
+    sqzPrecision = p;
+    const pf = { type: 'price', precision: p, minMove: +(10 ** -p).toFixed(p) };
+    sqzS.applyOptions({ priceFormat: pf });
+    zeroS.applyOptions({ priceFormat: pf });
+  }
+
+  // → true si quedó en pantalla; false si el símbolo no existe (o llegó tarde); null si falló la red.
+  // Con `probe` (se está tanteando un símbolo escrito) un fallo de red no avisa ni reintenta.
+  async function load(symbol, interval, probe) {
+    const my = ++loadSeq;
+    setStatus('wait', 'cargando');
+    let rows;
+    try { rows = await fetchKlines(symbol, interval); }
+    catch (e) {
+      if (my !== loadSeq) return false;
+      if (e.badSymbol || probe) { liveStatus(); if (!probe) toast(`No encontré ${label(symbol)}.`); return e.badSymbol ? false : null; }
+      setStatus('err', 'sin conexión');
+      toast('No pude traer las velas. Reintento en 5 s.');
+      setTimeout(() => { if (my === loadSeq) load(symbol, interval); }, 5000);
+      return null;
+    }
+    if (my !== loadSeq) return false;
+    if (!rows.length) { liveStatus(); if (!probe) toast(`No encontré ${label(symbol)}.`); return false; }
+    meta = rows.meta || null;
+    if (meta && meta.name) cfg.names[symbol] = meta.name;
+    const tab = cfg.tabs[cfg.tab]; // una carga pedida desde otra pestaña no llega hasta aquí: cambiar de pestaña la descarta
+    cfg.symbol = tab.s = symbol; cfg.interval = tab.iv = interval; save();
+    noMore = rows.length < PAGE;
+    swapping = true;
+    try { setRows(rows, interval); precision = detectPrecision(rows); present(); } finally { swapping = false; }
+    resetView(false); // una escala movida a mano no sirve para otro par ni otra temporalidad
+    syncBar();
+    connect();
+    return true;
+  }
+  // Lo que hay en D pasa a la gráfica: otro símbolo, otra temporalidad u otra pestaña.
+  function present() {
+    gen++; moreBusy = null; legendIdx = -1; futN = FUT_MIN;
+    closeText(false);
+    tool = draft = sel = hov = press = grab = cfgFor = null; syncTools(); // lo que se estuviera dibujando era de otra gráfica
+    applyPrecision();
+    chart.applyOptions({ timeScale: { timeVisible: IV_MS[cfg.interval] < 864e5 } });
+    renderAll();
+  }
+
+  // Abre un símbolo escrito a mano. Tantea en orden: Binance al contado (tal cual y con USDT), la
+  // bolsa y los perpetuos; así "sol" es la cripto y "aapl" la acción. Se fuerza con "$eth" (bolsa)
+  // o "btc.p" (perpetuo). Devuelve el símbolo que quedó abierto, o null.
+  async function openSymbol(text) {
+    const typed = text.trim().toUpperCase().split(':').pop().replace(/[^A-Z0-9.$^=-]/g, '');
+    if (!typed.replace(/[$.]/g, '')) return null;
+    let tries;
+    if (typed[0] === '$' || /[\^=-]/.test(typed) || /\.(?!P$)/.test(typed)) tries = ['$' + typed.replace(/^\$+/, '')]; // solo puede ser bolsa
+    else {
+      const s = typed.replace(/\.P$/, '');
+      const names = QUOTES.some((q) => s.length > q.length && s.endsWith(q)) ? [s, s + 'USDT'] : [s + 'USDT'];
+      if (/.{3}USD$/.test(s)) names.unshift(s + 'T'); // ethusd → ETHUSDT
+      const perps = names.map((n) => n + '.P');
+      tries = typed.endsWith('.P') ? perps : [...names, '$' + s, ...perps];
+    }
+    let down = false;
+    const tab = cfg.tabs[cfg.tab];
+    for (const t of tries.filter((x) => SYM_RE.test(x))) {
+      const r = await load(t, cfg.interval, true);
+      if (cfg.tabs[cfg.tab] !== tab) return null; // se cambió de pestaña mientras se buscaba
+      if (r) return t;
+      if (r === null) down = true;
+    }
+    toast(down ? 'No pude consultar. Revisa la conexión.' : `No encontré ${typed.replace(/^\$/, '')} en Binance ni en la bolsa.`);
+    syncBar();
+    return null;
+  }
+
+  // ---------- El futuro ----------
+  // A la derecha de la última vela van velas vacías con la hora que les tocará: así el eje y el
+  // cursor dicen la fecha también hacia adelante, y un dibujo puesto ahí cae en su vela cuando
+  // llegue. En Binance es una vela tras otra. La bolsa cierra de noche y los fines de semana: se
+  // repite el horario de la última semana (para cada día, la semana que más velas tenga de las dos
+  // últimas, que así un festivo no deja un hueco). Los festivos que vienen no se conocen.
+  const WEEK = 6048e5, DAY = 864e5, FUT_MIN = 500, FUT_MAX = 5000;
+  let futN = FUT_MIN, tplC = {};
+  function tpl() { // → { last, step, slots }: slots = a qué distancia de la última vela abre cada vela de la semana siguiente (null = una tras otra)
+    const T = D.ms, n = T.length, last = T[n - 1];
+    if (tplC.T === T && tplC.n === n && tplC.last === last && tplC.sym === cfg.symbol && tplC.iv === cfg.interval) return tplC;
+    const step = IV_MS[cfg.interval], have = last - T[0];
+    let slots = null;
+    if (!marketOf(cfg.symbol).ws && step < WEEK && have >= WEEK) {
+      const A = [0, 1].map(() => Array.from({ length: 7 }, () => [])); // [semana][día] → velas
+      for (let i = n - 1; i >= 0 && T[i] > last - (have >= 2 * WEEK ? 2 : 1) * WEEK; i--) {
+        const w = T[i] > last - WEEK ? 0 : 1, off = T[i] - (last - (w + 1) * WEEK);
+        A[w][Math.ceil(off / DAY) - 1].unshift(off);
+      }
+      slots = A[0].flatMap((a, d) => (A[1][d].length > a.length ? A[1][d] : a));
+    }
+    tplC = { sym: cfg.symbol, iv: cfg.interval, T, n, last, step, slots: slots && slots.length ? slots : null, skip: 0 };
+    // Una vela del horario que ya debió cerrar y no llegó (un festivo) no es futuro: se salta.
+    if (tplC.slots) tplC.skip = opened(tplC, Date.now() - step);
+    return tplC;
+  }
+  function opened(c, ms) { // cuántas velas del horario abren después de la última y hasta esa hora
+    const x = ms - c.last;
+    if (x <= 0) return 0;
+    if (!c.slots) return Math.floor(x / c.step);
+    const m = Math.ceil(x / WEEK) - 1, r = x - m * WEEK;
+    let k = 0;
+    while (k < c.slots.length && c.slots[k] <= r) k++;
+    return m * c.slots.length + k;
+  }
+  function futAt(k) { // apertura (ms) de la vela k-ésima después de la última; k = 0 es la siguiente
+    const c = tpl(), S = c.slots && c.slots.length;
+    k += c.skip;
+    return S ? c.last + Math.floor(k / S) * WEEK + c.slots[k % S] : c.last + (k + 1) * c.step;
+  }
+  function futCount(ms) { const c = tpl(); return Math.max(0, opened(c, ms) - c.skip); } // cuántas velas futuras han abierto a esa hora
+  function setFuture() {
+    const shift = shiftFor(cfg.interval);
+    futS.setData(D.ms.length ? Array.from({ length: futN }, (_, k) => ({ time: futAt(k) / 1000 + shift })) : []);
+  }
+
+  // Más historia al desplazarse a la izquierda; más futuro si se va muy a la derecha.
+  // Meter la historia nueva recalcula y repinta todas las series: en pleno arrastre eso traba el
+  // gesto. Se espera a que el dedo suelte y la inercia pare (o a que lleve un rato quieto).
+  const touching = new Set();
+  let lastPan = 0;
+  el.addEventListener('pointerdown', (e) => touching.add(e.pointerId));
+  for (const t of ['pointerup', 'pointercancel']) addEventListener(t, (e) => touching.delete(e.pointerId));
+  function chartSettled() {
+    return new Promise((go) => {
+      const check = () => { const still = performance.now() - lastPan; (touching.size ? still < 1000 : still < 200) ? setTimeout(check, 100) : go(); };
+      check();
+    });
+  }
+  chart.timeScale().subscribeVisibleLogicalRangeChange((r) => {
+    lastPan = performance.now();
+    if (r && D.t.length && futN < FUT_MAX && r.to > D.t.length + futN - 100) { futN = Math.min(FUT_MAX, Math.ceil(r.to) - D.t.length + 400); setFuture(); }
+    if (!r || r.from > 40 || moreBusy || noMore || D.t.length >= MAX_BARS || !D.t.length || Date.now() < moreAfter) return;
+    loadMore();
+  });
+  async function loadMore() {
+    const tok = moreBusy = {};
+    const my = gen, first = D.ms[0];
+    try {
+      const rows = await fetchKlines(cfg.symbol, cfg.interval, `&endTime=${first - 1}`);
+      if (my !== gen) return;
+      if (rows.length < PAGE) noMore = true;
+      if (!rows.length) return;
+      await chartSettled();
+      if (my !== gen || D.ms[0] !== first) return; // mientras tanto cambió la historia
+      const old = { ...D }, shift = shiftFor(cfg.interval);
+      swapping = true;
+      try {
+        for (const k in D) D[k] = [];
+        for (const r of rows) push(r, shift);
+        for (const k in D) D[k] = D[k].concat(old[k]);
+        legendIdx = -1;
+        renderAll();
+      } finally { swapping = false; }
+    } catch { moreAfter = Date.now() + 5000; }
+    finally { if (moreBusy === tok) moreBusy = null; }
+  }
+
+  // Funde las velas más recientes con las que hay. Si solo cambió la última, basta un retoque;
+  // si hay velas nuevas o corregidas, se repinta. Devuelve false cuando no empatan (hueco grande).
+  function applyTail(rows, startMs) { // rows = todo lo que la fuente tiene desde startMs
+    const n = D.ms.length, from = D.ms.lastIndexOf(startMs);
+    if (from < 0 || rows.length >= PAGE) return false;
+    const same = (r, i) => i < n && D.ms[i] === r[0] && D.o[i] === +r[1] && D.h[i] === +r[2] && D.l[i] === +r[3] && D.c[i] === +r[4] && D.v[i] === +r[5];
+    const last = rows.length - 1;
+    const body = from + rows.length === n && rows.every((r, k) => k === last || same(r, from + k)); // todo igual salvo, quizá, la última
+    if (body && same(rows[last], n - 1)) return true;
+    if (body) {
+      const r = rows[last];
+      D.o[n - 1] = +r[1]; D.h[n - 1] = +r[2]; D.l[n - 1] = +r[3]; D.c[n - 1] = +r[4]; D.v[n - 1] = +r[5];
+      schedule(false);
+      return true;
+    }
+    for (const k in D) D[k].length = from;
+    const shift = shiftFor(cfg.interval);
+    for (const r of rows) push(r, shift);
+    schedule(true);
+    return true;
+  }
+
+  // Rellena lo que faltó mientras el stream estuvo caído.
+  async function resync() {
+    const my = gen, n = D.ms.length;
+    if (!n) return;
+    try {
+      const start = D.ms[Math.max(0, n - 2)];
+      const rows = await fetchKlines(cfg.symbol, cfg.interval, `&startTime=${start}`);
+      if (my !== gen || !rows.length) return;
+      if (!applyTail(rows, start)) load(cfg.symbol, cfg.interval);
+    } catch { setTimeout(() => { if (my === gen) resync(); }, 5000); }
+  }
+
+  // La bolsa no tiene stream: se vuelve a pedir la cola cada 5 s, o cada minuto si está cerrada.
+  let pollTimer = 0, pollFails = 0;
+  function armPoll(ms) { clearTimeout(pollTimer); pollTimer = setTimeout(poll, ms); }
+  function pollStatus() {
+    if (!meta || !meta.open) { setStatus('', 'mercado cerrado'); return; }
+    const lag = Math.round((Date.now() - meta.at) / 60000); // desde el último negocio
+    if (lag >= 3) setStatus('wait', `dato de hace ${lag} min`); else setStatus('live', 'en vivo');
+  }
+  async function poll() {
+    const my = gen, n = D.ms.length;
+    if (document.hidden || !n) return; // se reanuda al volver a la pestaña
+    try {
+      const start = D.ms[Math.max(0, n - 2)];
+      const rows = await fetchKlines(cfg.symbol, cfg.interval, `&startTime=${start}`);
+      if (my !== gen) return;
+      if (rows.meta) meta = rows.meta;
+      if (rows.length && !applyTail(rows, start)) { load(cfg.symbol, cfg.interval); return; }
+      if (tplC.slots && D.ms.length && futAt(0) + tplC.step <= Date.now()) { tplC = {}; setFuture(); } // la que venía no llegó: el futuro se corre
+      pollFails = 0; pollStatus();
+    } catch {
+      if (my !== gen) return;
+      if (++pollFails >= 2) setStatus('wait', 'reconectando');
+    }
+    armPoll(pollFails || (meta && meta.open) ? 5000 : 60000);
+  }
+  function liveStatus() { // estado de la conexión del símbolo que está en pantalla
+    if (!D.ms.length) setStatus('wait', 'sin datos');
+    else if (!marketOf(cfg.symbol).ws) pollStatus();
+    else if (ws && ws.readyState === 1) setStatus('live', 'en vivo');
+    else setStatus('wait', 'reconectando');
+  }
+
+  // ---------- Datos: stream en vivo ----------
+  let ws = null, wsHost = 0, wsRetry = 0, wsTimer = 0, lastMsg = 0, wasDown = false;
+  function closeWs() {
+    clearTimeout(wsTimer); clearTimeout(pollTimer);
+    const s = ws; ws = null;
+    if (!s) return;
+    s.onclose = s.onmessage = s.onerror = s.onopen = null;
+    if (s.readyState === 0) s.onopen = () => s.close(); // cerrarlo antes de que abra deja un error en la consola
+    else try { s.close(); } catch { /* ya cerrado */ }
+  }
+  function connect() {
+    closeWs();
+    const hosts = marketOf(cfg.symbol).ws, raw = rawOf(cfg.symbol);
+    if (!hosts) { pollFails = 0; pollStatus(); armPoll(meta && meta.open ? 5000 : 60000); return; }
+    const s = new WebSocket(`${hosts[wsHost % hosts.length]}/ws/${raw.toLowerCase()}@kline_${cfg.interval}`);
+    ws = s;
+    let opened = false;
+    s.onopen = () => {
+      opened = true; wsRetry = 0; lastMsg = Date.now();
+      setStatus('live', 'en vivo');
+      if (wasDown) { wasDown = false; resync(); }
+    };
+    s.onmessage = (ev) => {
+      lastMsg = Date.now();
+      let k;
+      try { k = JSON.parse(ev.data).k; } catch { return; }
+      if (k && k.s === raw && k.i === cfg.interval) onKline(k);
+    };
+    s.onclose = () => {
+      if (ws !== s) return;
+      ws = null; wasDown = true;
+      if (!opened) wsHost++;
+      setStatus('wait', 'reconectando');
+      wsTimer = setTimeout(connect, Math.min(30000, 1000 * 2 ** wsRetry++));
+    };
+  }
+  function onKline(k) {
+    const last = D.ms.length - 1;
+    if (last < 0) return;
+    const step = IV_MS[cfg.interval];
+    if (k.t === D.ms[last]) {
+      D.o[last] = +k.o; D.h[last] = +k.h; D.l[last] = +k.l; D.c[last] = +k.c; D.v[last] = +k.v;
+      schedule(false);
+    } else if (k.t === D.ms[last] + step) {
+      push([k.t, k.o, k.h, k.l, k.c, k.v], shiftFor(cfg.interval));
+      if (D.ms.length > MAX_BARS + 500) for (const key in D) D[key].splice(0, 500);
+      schedule(true);
+    } else if (k.t > D.ms[last]) {
+      resync();
+    }
+  }
+  // Tras suspender el equipo el socket puede quedar mudo sin cerrarse.
+  setInterval(() => {
+    if (ws && ws.readyState === 1 && Date.now() - lastMsg > 120000) { wasDown = true; connect(); }
+  }, 30000);
+  addEventListener('online', () => { if (D.ms.length) { wasDown = true; wsRetry = 0; connect(); } });
+
+  // ---------- Barra superior ----------
+  const symIn = $('sym'), statusEl = $('status'), toastEl = $('toast');
+  function setStatus(cls, text) { statusEl.className = cls; statusEl.textContent = text; }
+  let toastTimer = 0;
+  function toast(text) {
+    toastEl.textContent = text; toastEl.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toastEl.hidden = true; }, 4000);
+  }
+  const short = (id) => { const s = rawOf(id); return s.endsWith('USDT') && s.length > 4 ? s.slice(0, -4) : s; };
+
+  function syncBar() {
+    symIn.value = cfg.symbol;
+    const isFav = inList(cfg.symbol);
+    $('fav').textContent = isFav ? '★' : '☆';
+    $('fav').classList.toggle('on', isFav);
+    $('side').hidden = !cfg.side;
+    $('sideBtn').classList.toggle('on', cfg.side);
+    renderSide(); syncTabs();
+    for (const b of $('ivs').children) b.classList.toggle('on', b.dataset.iv === cfg.interval);
+    $('logBtn').classList.toggle('on', cfg.log);
+    syncBack();
+  }
+  $('ivs').append(...INTERVALS.map(([iv, label]) => {
+    const b = mk('button', '', label); b.type = 'button'; b.dataset.iv = iv; return b;
+  }));
+  $('ivs').addEventListener('click', (e) => {
+    const iv = e.target.dataset.iv;
+    if (iv && iv !== cfg.interval) load(cfg.symbol, iv);
+  });
+  $('fav').addEventListener('click', () => { // ☆: mete o saca de la lista el símbolo que se está viendo
+    if (inList(cfg.symbol)) dropFromLists(cfg.symbol);
+    else { const l = homeSection(cfg.symbol); l.items.push(cfg.symbol); l.open = true; }
+    commitLists();
+  });
+  $('sideBtn').addEventListener('click', () => { cfg.side = !cfg.side; save(); syncBar(); });
+  $('mkt').addEventListener('change', (e) => {
+    const s = e.target.value;
+    e.target.value = ''; e.target.blur(); // vuelve a decir "Acciones" y suelta el teclado
+    if (s && s !== cfg.symbol) load(s, cfg.interval);
+  });
+  $('symForm').addEventListener('submit', (e) => { e.preventDefault(); const v = symIn.value; symIn.blur(); openSymbol(v); });
+  symIn.addEventListener('focus', () => symIn.select());
+  symIn.addEventListener('blur', () => { symIn.value = cfg.symbol; });
+  $('logBtn').addEventListener('click', () => {
+    cfg.log = !cfg.log; save();
+    chart.priceScale('right', 0).setAutoScale(true); // la librería no convierte una escala movida a mano al cambiar de modo
+    applyCfg();
+  });
+
+  $('viewBtn').addEventListener('click', () => resetView(true));
+
+  // Teclado: R (o Alt+R) reinicia la vista; cualquier otra letra empieza a buscar un símbolo,
+  // como en TradingView. R seguida enseguida de otra letra es un símbolo que empieza por R.
+  // Alt + T, H, C, X, M, F o P arma una herramienta de dibujo; Supr borra el dibujo seleccionado.
+  // Alt + N abre una pestaña, Alt + W cierra la que se ve y Alt + 1…9 va a esa pestaña (9 = la última).
+  let rAt = 0;
+  addEventListener('keydown', (e) => {
+    if (!menuEl.hidden) { closeMenu(); if (e.key === 'Escape') return; }
+    if (e.key === 'Escape') {
+      if (editing) closeText(false); else if (tool) arm(null); else if (cfgFor) { cfgFor = null; syncTools(); } else select(null);
+      $('cfg').hidden = true; $('cfgBtn').classList.remove('on'); symIn.blur(); syncBack(); return;
+    }
+    const ae = document.activeElement, tag = ae && ae.tagName;
+    const typing = tag === 'SELECT' || (tag === 'INPUT' && !/^(checkbox|color)$/.test(ae.type)); // una casilla no es escribir
+    if (typing || e.ctrlKey || e.metaKey) return;
+    if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); removeSel(); return; }
+    if (e.altKey && /^[1-9]$/.test(e.key)) { e.preventDefault(); showTab(e.key === '9' ? cfg.tabs.length - 1 : e.key - 1); return; }
+    if (!/^[a-zA-Z]$/.test(e.key)) return;
+    if (e.altKey && /^[nw]$/i.test(e.key)) {
+      e.preventDefault();
+      if (!e.repeat) { if (/n/i.test(e.key)) openTab(DEFAULTS.symbol); else closeTab(cfg.tab); }
+      return;
+    }
+    const isR = e.key === 'r' || e.key === 'R', fibKey = e.altKey && { t: 'line', h: 'hline', c: 'rect', x: 'text', m: 'rule', f: 'ret', p: 'phy', l: 'long', s: 'short' }[e.key.toLowerCase()];
+    if (fibKey) { e.preventDefault(); if (!e.repeat) arm(fibKey); return; }
+    if (isR || e.altKey) {
+      if (isR && !e.repeat) { e.preventDefault(); resetView(true); rAt = e.altKey ? 0 : Date.now(); }
+      return;
+    }
+    symIn.focus();
+    if (Date.now() - rAt < 800) { symIn.value = 'R'; symIn.setSelectionRange(1, 1); }
+    rAt = 0;
+  });
+
+  // ---------- Lista de seguimiento ----------
+  // cfg.lists = [{ name, open, items: [símbolo…] }]. Un símbolo vive en una sola sección.
+  const listsEl = $('lists'), narrow = matchMedia('(max-width: 760px)');
+  const NAMES = {}, GROUP = {}; // nombre y grupo de lo que trae el menú Acciones
+  for (const o of $('mkt').options) if (o.value) { NAMES[o.value] = o.textContent.split(' · ')[1]; GROUP[o.value] = o.parentElement.label; }
+  const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  function inList(id) { return cfg.lists.some((l) => l.items.includes(id)); }
+  function dropFromLists(id) { for (const l of cfg.lists) { const j = l.items.indexOf(id); if (j >= 0) l.items.splice(j, 1); } }
+  function homeSection(id) { // dónde cae un símbolo nuevo al marcarlo con ☆
+    const want = GROUP[id] || (id[0] === '$' || id.endsWith('.P') ? 'Acciones' : 'Cripto');
+    let l = cfg.lists.find((x) => sameName(x.name, want));
+    if (!l && !GROUP[id]) l = cfg.lists[0];
+    if (!l) cfg.lists.push(l = { name: want, open: true, items: [] }); // p. ej. la primera divisa crea "Divisas"
+    return l;
+  }
+  function commitLists() {
+    for (const k of Object.keys(cfg.names)) if (!inList(k) && !cfg.tabs.some((t) => t.s === k)) delete cfg.names[k];
+    save(); syncBar();
+  }
+
+  function act(name, text, title) { const b = mk('button', '', text); b.type = 'button'; b.dataset.act = name; b.title = title; return b; }
+  function renderSide() {
+    if ($('side').hidden) return;
+    listsEl.replaceChildren(...cfg.lists.map((l, i) => {
+      const sec = mk('section', 'sec'); sec.dataset.i = i;
+      const hd = sec.appendChild(mk('div', 'hd')); hd.draggable = true;
+      hd.append(mk('span', 'car', l.open ? '▾' : '▸'), mk('span', 'nm', l.name),
+        act('add', '+', 'Agregar un símbolo a esta sección'), act('ren', '✎', 'Cambiar el nombre'), act('del', '×', 'Borrar la sección'));
+      if (l.open) for (const id of l.items) {
+        const it = sec.appendChild(mk('div', id === cfg.symbol ? 'it on' : 'it'));
+        it.draggable = true; it.dataset.s = id; it.title = id;
+        it.append(mk('span', 'tk', short(id)), mk('span', 'nm', NAMES[id] || cfg.names[id] || ''), act('rm', '×', 'Quitar de la lista'));
+      }
+      return sec;
+    }));
+  }
+
+  // Campo de texto en línea (agregar símbolo, nombrar sección). done(texto) o done(null) si se cancela.
+  function inlineInput(host, value, hint, onBlurKeep, done) {
+    const inp = mk('input', 'inl'); inp.value = value; inp.placeholder = hint; inp.spellcheck = false; inp.autocomplete = 'off';
+    inp.autocapitalize = 'characters'; inp.enterKeyHint = 'done'; // el teclado del teléfono, en mayúsculas y con "Listo"
+    let fin = false;
+    const end = (v) => { if (!fin) { fin = true; done(v); } };
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') end(inp.value.trim());
+      else if (e.key === 'Escape') { e.stopPropagation(); end(null); }
+    });
+    inp.addEventListener('blur', () => end(onBlurKeep ? inp.value.trim() : null));
+    host.appendChild(inp); inp.focus(); inp.select();
+  }
+  function askSymbol(l) { // escribe un símbolo, se abre y queda en la sección l
+    l.open = true; renderSide();
+    const sec = listsEl.children[cfg.lists.indexOf(l)];
+    inlineInput(sec, '', 'símbolo y Enter', false, async (text) => {
+      renderSide();
+      const id = text && await openSymbol(text);
+      if (!id || !cfg.lists.includes(l)) return;
+      if (!l.items.includes(id)) { dropFromLists(id); l.items.push(id); }
+      commitLists();
+    });
+  }
+  function askName(l) {
+    renderSide();
+    const hd = listsEl.children[cfg.lists.indexOf(l)].firstChild;
+    hd.draggable = false; hd.querySelector('.nm').hidden = true;
+    for (const b of hd.querySelectorAll('button')) b.hidden = true;
+    inlineInput(hd, l.name, 'nombre', true, (text) => { if (text) l.name = text.slice(0, 40); commitLists(); });
+  }
+  $('secAdd').addEventListener('click', () => {
+    const l = { name: 'Nueva', open: true, items: [] };
+    cfg.lists.push(l); save(); askName(l);
+    listsEl.lastChild.scrollIntoView({ block: 'nearest' });
+  });
+
+  listsEl.addEventListener('click', (e) => {
+    const sec = e.target.closest('.sec');
+    if (held) { held = false; return; } // ese toque abrió el menú
+    if (!sec || !sec.isConnected || e.target.tagName === 'INPUT') return;
+    const l = cfg.lists[+sec.dataset.i], it = e.target.closest('.it'), b = e.target;
+    switch (b.dataset.act) {
+      case 'rm': l.items.splice(l.items.indexOf(it.dataset.s), 1); commitLists(); return;
+      case 'add': askSymbol(l); return;
+      case 'ren': askName(l); return;
+      case 'del':
+        if (l.items.length && !b.classList.contains('sure')) { // con símbolos adentro pide un segundo clic
+          b.classList.add('sure'); b.textContent = '¿borrar?';
+          setTimeout(() => { b.classList.remove('sure'); b.textContent = '×'; }, 3000);
+          return;
+        }
+        cfg.lists.splice(cfg.lists.indexOf(l), 1); commitLists(); return;
+    }
+    if (it) pick(it.dataset.s, e.ctrlKey || e.metaKey);
+    else if (e.target.closest('.hd')) { l.open = !l.open; commitLists(); }
+  });
+  function pick(s, inTab) { // abre un símbolo de la lista: en la pestaña que se ve o en una nueva
+    if (narrow.matches) { cfg.side = false; save(); syncBar(); } // en el teléfono la lista tapa la gráfica
+    if (inTab) openTab(s); else if (s !== cfg.symbol) load(s, cfg.interval);
+  }
+  // Como en el navegador: clic derecho (o dejar el dedo) ofrece abrirlo en una pestaña nueva, y el
+  // botón del medio o Ctrl + clic lo abren ahí de una vez.
+  const menuEl = $('menu');
+  let menuFor = null;
+  function hideMenu() {
+    if (menuFor) menuFor.classList.remove('ctx');
+    menuEl.hidden = true; menuFor = null;
+  }
+  function closeMenu() { hideMenu(); syncBack(); }
+  function openMenu(it, x, y, touch) {
+    hideMenu();
+    menuFor = it; it.classList.add('ctx');
+    menuEl.hidden = false; syncBack();
+    const w = menuEl.offsetWidth, h = menuEl.offsetHeight;
+    if (touch) { x -= w / 2; y = y - h - 16 > 4 ? y - h - 16 : y + 24; } // con el dedo, encima de él y no debajo
+    menuEl.style.left = `${Math.max(4, Math.min(x, innerWidth - w - 4))}px`;
+    menuEl.style.top = `${Math.max(4, Math.min(y, innerHeight - h - 4))}px`;
+  }
+  listsEl.addEventListener('contextmenu', (e) => {
+    const it = e.target.closest('.it');
+    if (!it) return;
+    e.preventDefault();
+    if (menuFor !== it) openMenu(it, e.clientX, e.clientY, e.pointerType === 'touch');
+  });
+  // No todos los navegadores de teléfono avisan del dedo quieto con "contextmenu": se mide aquí. El
+  // toque que abrió el menú no cuenta después como un clic sobre el símbolo.
+  let hold = null, held = false;
+  const dropHold = () => { if (hold) clearTimeout(hold.timer); hold = null; };
+  listsEl.addEventListener('pointerdown', (e) => {
+    dropHold(); held = false;
+    const it = e.pointerType === 'touch' && e.isPrimary && e.target.tagName !== 'BUTTON' && e.target.closest('.it');
+    if (!it) return;
+    hold = { x: e.clientX, y: e.clientY, timer: setTimeout(() => { hold = null; held = true; if (it.isConnected) openMenu(it, e.clientX, e.clientY, true); }, 500) };
+  });
+  listsEl.addEventListener('pointermove', (e) => { if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 10) dropHold(); });
+  for (const t of ['pointerup', 'pointercancel', 'dragstart', 'scroll']) listsEl.addEventListener(t, dropHold);
+  menuEl.addEventListener('contextmenu', (e) => e.preventDefault());
+  menuEl.addEventListener('click', (e) => {
+    const s = menuFor && menuFor.dataset.s;
+    closeMenu();
+    if (s && e.target.closest('button')) pick(s, true);
+  });
+  let eat = false; // el clic que cierra el menú no hace nada más
+  addEventListener('pointerdown', (e) => {
+    const out = !menuEl.hidden && !menuEl.contains(e.target);
+    eat = out && e.button === 0;
+    if (out) closeMenu();
+  }, true);
+  addEventListener('click', (e) => { if (eat) { eat = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  addEventListener('blur', closeMenu); addEventListener('resize', closeMenu);
+  listsEl.addEventListener('scroll', closeMenu);
+  listsEl.addEventListener('mousedown', (e) => { if (e.button === 1 && e.target.closest('.it')) e.preventDefault(); }); // sin el desplazamiento automático del botón del medio
+  listsEl.addEventListener('auxclick', (e) => {
+    const it = e.button === 1 && e.target.closest('.it');
+    if (it) { e.preventDefault(); pick(it.dataset.s, true); }
+  });
+
+  // Arrastrar: un símbolo a otra posición o sección; una sección (por su título) a otro lugar.
+  let drag = null, mark = null;
+  function setMark(el, cls) {
+    if (mark && (mark.el !== el || mark.cls !== cls)) mark.el.classList.remove(mark.cls);
+    mark = el ? { el, cls } : null;
+    if (el) el.classList.add(cls);
+  }
+  function dropAt(e) { // → { l, el, before? } según lo que haya bajo el cursor
+    const sec = drag && e.target.closest && e.target.closest('.sec');
+    if (!sec) return null;
+    const l = cfg.lists[+sec.dataset.i], it = !drag.sec && e.target.closest('.it');
+    const el = it || sec;
+    if (!it && !drag.sec) return { l, el, cls: 'dropIn' }; // símbolo sobre un título: al final de la sección
+    const r = el.getBoundingClientRect(), before = e.clientY < r.top + r.height / 2;
+    return { l, el, before, cls: before ? 'dropB' : 'dropA' };
+  }
+  listsEl.addEventListener('dragstart', (e) => {
+    const sec = e.target.closest('.sec'), it = e.target.closest('.it');
+    if (!sec || e.target.tagName === 'INPUT') return;
+    drag = it ? { s: it.dataset.s } : { sec: cfg.lists[+sec.dataset.i] };
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', it ? it.dataset.s : drag.sec.name);
+  });
+  listsEl.addEventListener('dragover', (e) => {
+    const t = dropAt(e);
+    if (!t) { setMark(null); return; }
+    e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+    setMark(t.el, t.cls);
+  });
+  listsEl.addEventListener('dragleave', (e) => { if (!listsEl.contains(e.relatedTarget)) setMark(null); });
+  listsEl.addEventListener('dragend', () => { drag = null; setMark(null); });
+  listsEl.addEventListener('drop', (e) => {
+    const t = dropAt(e), d = drag;
+    drag = null; setMark(null);
+    if (!t) return;
+    e.preventDefault();
+    if (d.sec) {
+      if (t.l === d.sec) return;
+      cfg.lists.splice(cfg.lists.indexOf(d.sec), 1);
+      cfg.lists.splice(cfg.lists.indexOf(t.l) + (t.before ? 0 : 1), 0, d.sec);
+    } else {
+      const ref = t.el.dataset.s;
+      if (ref === d.s) return;
+      dropFromLists(d.s);
+      if (ref) t.l.items.splice(t.l.items.indexOf(ref) + (t.before ? 0 : 1), 0, d.s); else t.l.items.push(d.s);
+      t.l.open = true;
+    }
+    commitLists();
+  });
+
+  // ---------- Pestañas ----------
+  // Como en el navegador, pero con una sola gráfica: cada pestaña es un símbolo con su temporalidad
+  // (cfg.tabs) y solo la que se ve (cfg.tab) recibe datos. Al salir de una se guardan en memoria
+  // sus velas y su encuadre; al volver se muestran de inmediato y se trae lo que cambió entretanto.
+  const tabList = $('tabList'), snaps = new WeakMap(); // pestaña → lo que tenía en pantalla
+  function syncTabs() {
+    while (tabList.children.length < cfg.tabs.length) {
+      const e = tabList.appendChild(mk('div', 'tab')); e.draggable = true; e.setAttribute('role', 'tab');
+      e.append(mk('span', 'tk'), mk('span', 'iv'), act('x', '×', 'Cerrar la pestaña (Alt+W)'));
+    }
+    while (tabList.children.length > cfg.tabs.length) tabList.lastChild.remove();
+    cfg.tabs.forEach((t, i) => {
+      const e = tabList.children[i];
+      e.dataset.i = i; e.classList.toggle('on', i === cfg.tab); e.setAttribute('aria-selected', i === cfg.tab);
+      e.children[0].textContent = short(t.s); e.children[1].textContent = ivLabel(t.iv);
+      e.title = [t.s, NAMES[t.s] || cfg.names[t.s]].filter(Boolean).join(' · ');
+    });
+    tabList.classList.toggle('one', cfg.tabs.length < 2); // la única pestaña no se cierra
+  }
+  function stash() { // guarda lo que la pestaña que se ve tiene en pantalla
+    const t = cfg.tabs[cfg.tab];
+    if (!D.ms.length) { snaps.delete(t); return; }
+    snaps.set(t, {
+      D: { ...D }, meta, precision, noMore, range: chart.timeScale().getVisibleLogicalRange(),
+      // de cada panel, la escala de precio si se movió a mano (null = automática)
+      scales: panes.map((_, i) => { const ps = chart.priceScale('right', i); return ps.options().autoScale ? null : ps.getVisibleRange(); }),
+    });
+  }
+  function enter() { // pone en pantalla la pestaña cfg.tab
+    const t = cfg.tabs[cfg.tab], snap = snaps.get(t);
+    snaps.delete(t);
+    cfg.symbol = t.s; cfg.interval = t.iv; save();
+    loadSeq++; closeWs(); hoverTime = null; // lo que venía en camino era de otra pestaña
+    swapping = true;
+    try {
+      for (const k in D) D[k] = snap ? snap.D[k] : [];
+      meta = snap ? snap.meta : null;
+      if (snap) { precision = snap.precision; noMore = snap.noMore; }
+      present();
+    } finally { swapping = false; }
+    if (snap) {
+      if (snap.range) chart.timeScale().setVisibleLogicalRange(snap.range);
+      snap.scales.forEach((r, i) => {
+        const ps = chart.priceScale('right', i);
+        // En logarítmica la librería entrega el rango en precios pero lo espera ya convertido, con una
+        // fórmula que no expone: ahí la escala vuelve en automático.
+        if (r && !(cfg.log && !i)) ps.setVisibleRange(r); else ps.setAutoScale(true);
+      });
+    } else { // primera vez en esta sesión: gráfica vacía con su nombre mientras llegan las velas
+      for (const s of SERIES) s.setData([]);
+      for (const g of LG) for (const x of g.children) x.textContent = '';
+      lg.title.textContent = `${label(t.s)} · ${ivLabel(t.iv)}`;
+      setTitle();
+    }
+    syncBar();
+    tabList.children[cfg.tab].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (!snap) { load(t.s, t.iv); return; }
+    connect();
+    setStatus('wait', 'cargando'); // hasta que abra el stream o responda la bolsa
+    if (marketOf(t.s).ws) resync(); else armPoll(0); // lo que pasó mientras no se veía
+  }
+  function showTab(i) {
+    if (i === cfg.tab || !cfg.tabs[i]) return;
+    stash(); cfg.tab = i; enter();
+  }
+  function openTab(s) { // pestaña nueva al final y a la vista, con la temporalidad de la que se estaba viendo
+    if (cfg.tabs.length >= MAX_TABS) { toast(`Ya hay ${MAX_TABS} pestañas abiertas: cierra alguna.`); return; }
+    stash();
+    cfg.tab = cfg.tabs.push({ s, iv: cfg.interval }) - 1;
+    enter();
+  }
+  function closeTab(i) { // al cerrar la que se ve queda la de su derecha (o la última)
+    if (cfg.tabs.length < 2 || !cfg.tabs[i]) return;
+    const shown = i === cfg.tab;
+    cfg.tabs.splice(i, 1);
+    if (i < cfg.tab || cfg.tab === cfg.tabs.length) cfg.tab--;
+    if (shown) enter(); else { save(); syncTabs(); }
+  }
+  $('tabAdd').addEventListener('click', () => openTab(DEFAULTS.symbol));
+  tabList.addEventListener('click', (e) => {
+    const t = e.target.closest('.tab');
+    if (t) (e.target.dataset.act === 'x' ? closeTab : showTab)(+t.dataset.i);
+  });
+  tabList.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
+  tabList.addEventListener('auxclick', (e) => { // botón del medio: cerrar
+    const t = e.button === 1 && e.target.closest('.tab');
+    if (t) { e.preventDefault(); closeTab(+t.dataset.i); }
+  });
+  tabList.addEventListener('wheel', (e) => { if (!e.deltaX) tabList.scrollLeft += e.deltaY; }, { passive: true }); // la rueda recorre las pestañas
+  // Arrastrar una pestaña la cambia de lugar.
+  let tabDrag = null;
+  const tabDrop = (e) => { // → [pestaña bajo el cursor, ¿cae antes de ella?]
+    const t = tabDrag !== null && e.target.closest && e.target.closest('.tab');
+    if (!t) return null;
+    const r = t.getBoundingClientRect();
+    return [t, e.clientX < r.left + r.width / 2];
+  };
+  tabList.addEventListener('dragstart', (e) => {
+    const t = e.target.closest('.tab');
+    if (!t) return;
+    tabDrag = +t.dataset.i;
+    e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', cfg.tabs[tabDrag].s);
+  });
+  tabList.addEventListener('dragover', (e) => {
+    const d = tabDrop(e);
+    if (!d) { setMark(null); return; }
+    e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+    setMark(d[0], d[1] ? 'dropL' : 'dropR');
+  });
+  tabList.addEventListener('dragleave', (e) => { if (!tabList.contains(e.relatedTarget)) setMark(null); });
+  tabList.addEventListener('dragend', () => { tabDrag = null; setMark(null); });
+  tabList.addEventListener('drop', (e) => {
+    const d = tabDrop(e), from = tabDrag;
+    tabDrag = null; setMark(null);
+    if (!d) return;
+    e.preventDefault();
+    let to = +d[0].dataset.i + (d[1] ? 0 : 1);
+    if (to > from) to--;
+    if (to === from) return;
+    const cur = cfg.tabs[cfg.tab];
+    cfg.tabs.splice(to, 0, cfg.tabs.splice(from, 1)[0]);
+    cfg.tab = cfg.tabs.indexOf(cur);
+    save(); syncTabs();
+  });
+
+  // ---------- Dibujo ----------
+  // Nueve herramientas. De dos puntos: "line" (línea de A a B), "rect" (rectángulo), "rule" (regla:
+  // lo que hay de A a B), "ret" (retroceso de Fibonacci) y "phy" (sus extensiones). De uno: "hline"
+  // (línea horizontal) y "text". En las de Fibonacci, como en TradingView, el nivel 0 queda en el
+  // segundo punto y el 1 en el primero; los niveles son los de cfg.fib. cfg.draws = { símbolo:
+  // [dibujo] }: cada punto guarda la hora real (segundos UTC) y el precio, así el dibujo se
+  // mantiene al cambiar de temporalidad. Las opciones de cada dibujo están descritas en cleanDraw.
+  // Y la posición larga o corta ("long", "short"): entrada, objetivo y stop, con lo que se gana o se
+  // pierde en cada uno según el capital y el riesgo, y qué pasó después con las velas.
+  const drawsOf = (s) => cfg.draws[s] || [];
+  let tool = null;            // herramienta armada: el siguiente clic pone el primer punto
+  let draft = null;           // dibujo a medio poner
+  let draftSecond = false;    // al soltar queda puesto (ya va su segundo punto, o solo tiene uno)
+  let sel = null, hov = null; // dibujo seleccionado y dibujo bajo el cursor
+  let cfgFor = null;          // dibujo con las opciones abiertas
+  let editing = null;         // texto recién puesto, mientras se escribe
+  let press = null;           // puntero abajo en el panel de precio: { x, y, h }
+  let grab = null;            // arrastre de un dibujo: { d, part, o: cómo estaba, moved }
+  const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  const LABEL_X = 46; // los rótulos no se meten debajo de los botones de dibujo
+  const meas = document.createElement('canvas').getContext('2d'); // mide textos fuera del pintado
+  const rgba = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)}, ${a})`;
+
+  function logicalOf(sec) { // índice de la vela que contiene esa hora; hacia atrás se extrapola y hacia adelante se cuenta como en "El futuro"
+    const T = D.ms, n = T.length, ms = sec * 1000, step = IV_MS[cfg.interval];
+    if (ms >= T[n - 1]) return n - 1 + futCount(ms);
+    if (ms < T[0]) return Math.floor((ms - T[0]) / step);
+    let lo = 0, hi = n - 1;
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (T[m] <= ms) lo = m; else hi = m - 1; }
+    return lo;
+  }
+  function secOf(i) {
+    const T = D.ms, n = T.length, step = IV_MS[cfg.interval];
+    return (i < 0 ? T[0] + i * step : i >= n ? futAt(i - n) : T[i]) / 1000;
+  }
+  function span(sec) { // duración legible: 45 min, 5 h 30 min, 12 d 4 h
+    const m = Math.round(sec / 60), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60), mi = m % 60;
+    return d ? `${d} d${h ? ` ${h} h` : ''}` : h ? `${h} h${mi ? ` ${mi} min` : ''}` : `${mi} min`;
+  }
+  // El dibujo en píxeles del panel de precio; null si no se ve en esta temporalidad o aún no hay
+  // velas. hs = los puntos de donde se agarra y qué mueve cada uno.
+  function geom(d) {
+    if (!D.ms.length || (d.ivs && !d.ivs.includes(cfg.interval))) return null;
+    const ts = chart.timeScale();
+    const x1 = ts.logicalToCoordinate(logicalOf(d.t1)), x2 = ts.logicalToCoordinate(logicalOf(d.t2));
+    const y1 = candleS.priceToCoordinate(d.p1), y2 = candleS.priceToCoordinate(d.p2);
+    if (x1 === null || x2 === null || y1 === null || y2 === null) return null;
+    const { width: w, height: h } = chart.paneSize(0), g = { x1, y1, x2, y2, w };
+    g.hs = [{ x: x1, y: y1, part: 'p1' }, { x: x2, y: y2, part: 'p2' }];
+    if (d.k === 'line') { // el trazo va de a (izquierda) a b; extendido, sigue con la misma pendiente hasta el borde
+      [g.ax, g.ay, g.bx, g.by] = x1 <= x2 ? [x1, y1, x2, y2] : [x2, y2, x1, y1];
+      if (d.ext && g.bx > g.ax && g.bx < w) { g.by += (g.by - g.ay) / (g.bx - g.ax) * (w - g.bx); g.bx = w; }
+      return g;
+    }
+    if (d.k === 'hline') { g.hs = [{ x: Math.round(w / 2), y: y1, part: 'body' }]; return g; } // de borde a borde
+    if (d.k === 'text') { // empieza en el punto, centrado en su altura
+      meas.font = `${d.size}px ${FONT}`;
+      g.hs = []; g.xa = x1; g.xb = x1 + meas.measureText(d.text).width; g.ya = y1 - d.size * 0.7; g.yb = y1 + d.size * 0.7;
+      return g;
+    }
+    if (POS[d.k]) return posGeom(d, g, h);
+    g.xa = Math.min(x1, x2); g.ya = Math.min(y1, y2); g.yb = Math.max(y1, y2);
+    if (d.k === 'rect') { g.xb = Math.max(x1, x2, d.ext ? w : 0); return g; }
+    if (d.k === 'rule') { // de A a B: cuánto cambia el precio, en cuántas velas y en cuánto tiempo
+      g.xb = Math.max(x1, x2);
+      const dp = d.p2 - d.p1, sg = dp > 0 ? '+' : dp < 0 ? '−' : '', bars = Math.abs(logicalOf(d.t2) - logicalOf(d.t1));
+      g.up = dp >= 0;
+      g.txt = [`${sg}${fmt(Math.abs(dp), precision)}${d.p1 > 0 ? ` (${sg}${fmt(Math.abs(dp) / d.p1 * 100, 2)} %)` : ''}`];
+      if (bars) g.txt.push(`${bars} vela${bars > 1 ? 's' : ''} · ${span(Math.abs(d.t2 - d.t1))}`);
+      meas.font = `11px ${FONT}`;
+      const bw = Math.ceil(Math.max(...g.txt.map((t) => meas.measureText(t).width))) + 12, bh = g.txt.length * 14 + 6;
+      // El rótulo va del lado hacia donde se midió (arriba si sube), sin salirse del panel.
+      g.box = {
+        x: Math.round(Math.max(Math.min(LABEL_X, w - bw - 2), Math.min((x1 + x2) / 2 - bw / 2, w - bw - 2))),
+        y: Math.round(Math.max(2, Math.min(g.up ? g.ya - bh - 6 : g.yb + 6, h - bh - 2))), w: bw, h: bh,
+      };
+      return g;
+    }
+    g.xb = Math.max(x1, x2, g.xa + 24, d.ext ? w : 0); // Fibonacci: los niveles van de A a B (o hasta el borde); nunca tan cortos que no se vean
+    g.lv = [];
+    for (const L of cfg.fib[d.k]) {
+      if (!L.on) continue;
+      const price = d.p2 + L.v * (d.p1 - d.p2), y = candleS.priceToCoordinate(price);
+      if (y !== null && y === y) g.lv.push({ y, price, v: L.v, color: L.color });
+    }
+    return g;
+  }
+  // ---- Posición larga o corta ----
+  const pct = (x) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${fmt(Math.abs(x), 2)} %`;
+  const money = (x) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${fmt(Math.abs(x), 2)}`;
+  const qtyTxt = (q) => (q >= 1000 ? fmt(q, 0) : q >= 1 ? fmt(q, 2) : String(+q.toPrecision(3)));
+  function posCalc(d) { // las cuentas de la posición, sin píxeles
+    const long = d.k === 'long', e = d.p1, risk = Math.abs(e - d.sl), loss = d.acct * d.risk / 100;
+    const qty = risk ? loss / risk : 0;
+    const gain = (p) => (long ? p - e : e - p); // por unidad, a ese precio
+    return { long, e, qty, loss, rr: risk ? Math.abs(d.p2 - e) / risk : 0, gain, pctAt: (p) => gain(p) / e * 100, amtAt: (p) => gain(p) * qty };
+  }
+  // Qué pasó desde la vela siguiente a la entrada hasta el final de la posición (o hasta ahora):
+  // la primera vela que toca el objetivo o el stop la cierra. Si una misma vela toca los dos, no se
+  // sabe cuál fue primero.
+  function posOutcome(d) {
+    const n = D.ms.length, long = d.k === 'long', i1 = logicalOf(d.t1), i2 = logicalOf(d.t2);
+    if (i1 > n - 1) return null; // empieza en el futuro
+    const end = Math.min(i2, n - 1);
+    for (let i = Math.max(0, i1 + 1); i <= end; i++) {
+      const tp = long ? D.h[i] >= d.p2 : D.l[i] <= d.p2, sl = long ? D.l[i] <= d.sl : D.h[i] >= d.sl;
+      if (tp && sl) return { k: 'both', i, p: d.sl };
+      if (tp) return { k: 'tp', i, p: d.p2 };
+      if (sl) return { k: 'sl', i, p: d.sl };
+    }
+    return { k: i2 > n - 1 ? 'open' : 'end', i: end, p: D.c[end] };
+  }
+  function posGeom(d, g, h) {
+    const ys = candleS.priceToCoordinate(d.sl);
+    if (ys === null) return null;
+    const w = g.w, c = posCalc(d), out = posOutcome(d);
+    g.xa = Math.min(g.x1, g.x2); g.xb = Math.max(g.x1, g.x2, g.xa + 24); g.ye = g.y1; g.yt = g.y2; g.ys = ys;
+    g.hs = [{ x: g.xa, y: g.yt, part: 'tp' }, { x: g.xa, y: g.ys, part: 'sl' }, { x: g.xb, y: g.ye, part: 'end' }, { x: g.xa, y: g.ye, part: 'p1' }];
+    meas.font = `11px ${FONT}`;
+    const box = (lines, cx, yOf, bg, fg) => {
+      const bw = Math.ceil(Math.max(...lines.map((t) => meas.measureText(t).width))) + 12, bh = lines.length * 14 + 6;
+      return {
+        lines, bg, fg, w: bw, h: bh,
+        x: Math.round(Math.max(Math.min(LABEL_X, w - bw - 2), Math.min(cx - bw / 2, w - bw - 2))),
+        y: Math.round(Math.max(2, Math.min(yOf(bh), h - bh - 2))),
+      };
+    };
+    const cx = (g.xa + g.xb) / 2, tpUp = g.yt < g.ye;
+    const lines = [`${c.long ? 'Largo' : 'Corto'} · R/R ${fmt(c.rr, 2)}`, `Cant. ${qtyTxt(c.qty)} · ${fmt(c.qty * c.e, 2)}${c.qty * c.e > d.acct * 1.005 ? ` (×${fmt(c.qty * c.e / d.acct, 1)})` : ''}`];
+    const fg = ['#c9d1dc', '#8b95a5'];
+    if (out) {
+      const pc = c.pctAt(out.p), am = c.amtAt(out.p);
+      lines.push(out.k === 'tp' ? `Objetivo alcanzado · ${pct(pc)}` : out.k === 'sl' ? `Stop tocado · ${pct(pc)}`
+        : out.k === 'both' ? 'Objetivo y stop en la misma vela' : `${out.k === 'open' ? 'Abierta' : 'Terminó sin tocar'} · ${pct(pc)} · ${money(am)}`);
+      fg.push(out.k === 'both' ? '#c9d1dc' : pc >= 0 ? COL.up : COL.down);
+      const xo = chart.timeScale().logicalToCoordinate(out.i), yo = candleS.priceToCoordinate(out.p);
+      if (out.i > logicalOf(d.t1) && xo !== null && yo !== null) g.path = { x: xo, y: yo, col: fg[2] };
+    }
+    g.boxes = [
+      box([`Objetivo ${fmt(d.p2, precision)} · ${pct(c.pctAt(d.p2))} · ${money(c.amtAt(d.p2))}`], cx, (bh) => (tpUp ? g.yt - bh - 4 : g.yt + 4), COL.up, ['#0d1117']),
+      box([`Stop ${fmt(d.sl, precision)} · ${pct(c.pctAt(d.sl))} · ${money(c.amtAt(d.sl))}`], cx, (bh) => (tpUp ? g.ys + 4 : g.ys - bh - 4), COL.down, ['#0d1117']),
+      box(lines, cx, (bh) => (tpUp ? g.ye - bh - 7 : g.ye + 7), 'rgba(30, 39, 51, .92)', fg), // junto a la entrada, del lado del objetivo: las asas quedan a la vista
+    ];
+    return g;
+  }
+  function posAt(k, p, e) { // una posición nueva con la entrada en el puntero: objetivo al doble de distancia que el stop
+    const a = anchor(p, e), { width: w, height: h } = chart.paneSize(0), ye = candleS.priceToCoordinate(a.p);
+    const dir = k === 'long' ? -1 : 1, r = Math.max(16, h * 0.06), i1 = logicalOf(a.t);
+    const i2 = Math.max(i1 + 3, Math.round(chart.timeScale().coordinateToLogical(Math.min(p.x + w * 0.35, w - 8))));
+    const px = (y) => { const v = candleS.coordinateToPrice(y); return v > 0 ? v : a.p / 2; };
+    return { t1: a.t, t2: secOf(i2), p1: a.p, p2: px(ye + dir * 2 * r), sl: px(ye - dir * r) };
+  }
+  function posDrag(d, part, p, e) { // un asa de la posición; el objetivo y el stop nunca cruzan la entrada
+    const a = anchor(p, e), long = d.k === 'long', tk = 10 ** -precision;
+    if (part === 'end') d.t2 = secOf(Math.max(logicalOf(d.t1) + 1, Math.round(chart.timeScale().coordinateToLogical(p.x))));
+    else if (part === 'tp') d.p2 = long ? Math.max(a.p, d.p1 + tk) : Math.min(a.p, d.p1 - tk);
+    else if (part === 'sl') d.sl = long ? Math.min(a.p, d.p1 - tk) : Math.max(a.p, d.p1 + tk);
+    else {
+      const lo = long ? d.sl : d.p2, hi = long ? d.p2 : d.sl;
+      d.p1 = Math.min(Math.max(a.p, lo + tk), hi - tk);
+      d.t1 = secOf(Math.min(logicalOf(a.t), logicalOf(d.t2) - 1));
+    }
+  }
+
+  function segDist(x, y, x1, y1, x2, y2) {
+    const dx = x2 - x1, dy = y2 - y1, len = dx * dx + dy * dy;
+    const u = len ? Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / len)) : 0;
+    return Math.hypot(x - x1 - u * dx, y - y1 - u * dy);
+  }
+  const inBox = (x, y, xa, ya, xb, yb, m) => x >= xa - m && x <= xb + m && y >= ya - m && y <= yb + m;
+  function onStroke(d, g, x, y, tol) { // ¿el punto cae sobre el trazo del dibujo?
+    switch (d.k) {
+      case 'line': return segDist(x, y, g.ax, g.ay, g.bx, g.by) <= tol + d.w / 2;
+      case 'hline': return Math.abs(y - g.y1) <= tol + d.w / 2;
+      case 'text': return inBox(x, y, g.xa, g.ya, g.xb, g.yb, tol / 2);
+      case 'long': case 'short': // toda la caja y sus rótulos
+        return g.boxes.some((B) => inBox(x, y, B.x, B.y, B.x + B.w, B.y + B.h, 0))
+          || inBox(x, y, g.xa, Math.min(g.yt, g.ys), g.xb, Math.max(g.yt, g.ys), tol / 2);
+      case 'rect': case 'rule': // solo el borde (y el rótulo de la regla): por dentro se sigue arrastrando la gráfica
+        if (g.box && inBox(x, y, g.box.x, g.box.y, g.box.x + g.box.w, g.box.y + g.box.h, 0)) return true;
+        return inBox(x, y, g.xa, g.ya, g.xb, g.yb, tol) && !inBox(x, y, g.xa, g.ya, g.xb, g.yb, -tol);
+      default: // Fibonacci: sus niveles y, si se ve, la línea entre los dos puntos
+        return (x >= g.xa - tol && x <= g.xb + tol && g.lv.some((L) => Math.abs(y - L.y) <= tol))
+          || (d.guide && segDist(x, y, g.x1, g.y1, g.x2, g.y2) <= tol);
+    }
+  }
+  function hit(x, y, type) { // → { d, part: 'p1' | 'p2' | 'body' } del dibujo que hay en ese punto
+    const tol = type === 'touch' ? 14 : 6, rad = type === 'touch' ? 18 : 9;
+    const list = drawsOf(cfg.symbol);
+    for (let i = list.length - 1; i >= 0; i--) {
+      const d = list[i], g = geom(d);
+      if (!g) continue;
+      // el asa más cercana, no la primera de la lista: con el stop a pocos píxeles de la entrada, el
+      // dedo sobre la entrada tomaba el stop y lo pegaba a ella
+      let h = null, best = rad;
+      for (const q of g.hs) { const dist = Math.hypot(x - q.x, y - q.y); if (dist <= best) { best = dist; h = q; } }
+      if (h) return { d, part: h.part };
+      if (onStroke(d, g, x, y, tol)) return { d, part: 'body' };
+    }
+    return null;
+  }
+
+  const crisp = (v, w) => Math.round(v) + (w % 2 ? 0.5 : 0); // una línea recta cae en píxeles enteros
+  function halo(ctx, text, x, y, color) { // texto con borde del color del fondo, para leerlo sobre las velas
+    ctx.lineWidth = 3; ctx.strokeStyle = '#0d1117'; ctx.strokeText(text, x, y);
+    ctx.fillStyle = color; ctx.fillText(text, x, y);
+  }
+  function arrow(ctx, x1, y1, x2, y2) {
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+    if (len > 10) {
+      const ux = (x2 - x1) / len, uy = (y2 - y1) / len, s = 5;
+      ctx.moveTo(x2 - s * (ux - uy), y2 - s * (uy + ux)); ctx.lineTo(x2, y2); ctx.lineTo(x2 - s * (ux + uy), y2 - s * (uy - ux));
+    }
+    ctx.stroke();
+  }
+  function paintFib(ctx, d, g, hot) {
+    if (d.guide) {
+      ctx.lineWidth = 1; ctx.strokeStyle = hot ? '#aab3c0' : '#5c6675'; ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(g.x1, g.y1); ctx.lineTo(g.x2, g.y2); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    if (d.shade && g.lv.length > 1) { // la zona entre el primer nivel y el último, apenas teñida del azul de la interfaz
+      const ys = g.lv.map((L) => Math.round(L.y)), top = Math.min(...ys);
+      ctx.fillStyle = 'rgba(74, 163, 255, 0.09)'; ctx.fillRect(g.xa, top, g.xb - g.xa, Math.max(...ys) - top);
+    }
+    ctx.lineWidth = d === sel ? 2 : 1;
+    for (const L of g.lv) {
+      const y = Math.round(L.y) + 0.5;
+      ctx.strokeStyle = L.color; ctx.beginPath(); ctx.moveTo(g.xa, y); ctx.lineTo(g.xb, y); ctx.stroke();
+    }
+    if (!d.lab || g.xb <= 0 || g.xa >= g.w) return;
+    // Etiquetas, encima de todas las líneas: sobre la suya, al comienzo (o pegadas al borde
+    // izquierdo mientras la línea siga en pantalla). Con niveles muy juntos se reparten hacia
+    // arriba y hacia abajo, en el mismo orden, para no montarse.
+    const tx = (g.xb > LABEL_X + 60 ? Math.max(g.xa, LABEL_X) : g.xa) + 4;
+    const rows = [...g.lv].sort((a, b) => a.y - b.y).map((L) => ({ L, y: Math.round(L.y) - 2 }));
+    let pushed = 0;
+    for (let i = 1; i < rows.length; i++) {
+      const y = Math.max(rows[i].y, rows[i - 1].y + 12);
+      pushed += y - rows[i].y; rows[i].y = y;
+    }
+    const up = Math.round(pushed / rows.length);
+    ctx.textBaseline = 'bottom';
+    for (const { L, y } of rows) halo(ctx, `${L.v} (${fmt(L.price, precision)})`, tx, y - up, L.color);
+  }
+  function paintPos(ctx, d, g, hot) {
+    const a = hot ? 0.24 : 0.16, wd = g.xb - g.xa;
+    ctx.fillStyle = rgba(COL.up, a); ctx.fillRect(g.xa, Math.min(g.ye, g.yt), wd, Math.abs(g.yt - g.ye));
+    ctx.fillStyle = rgba(COL.down, a); ctx.fillRect(g.xa, Math.min(g.ye, g.ys), wd, Math.abs(g.ys - g.ye));
+    const y = crisp(g.ye, 1);
+    ctx.lineWidth = 1; ctx.strokeStyle = '#c9d1dc';
+    ctx.beginPath(); ctx.moveTo(g.xa, y); ctx.lineTo(g.xb, y); ctx.stroke();
+    if (g.path) { // de la entrada a donde salió (o a como va)
+      ctx.strokeStyle = g.path.col; ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(g.xa, g.ye); ctx.lineTo(g.path.x, g.path.y); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const B of g.boxes) {
+      ctx.fillStyle = B.bg; ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(B.x, B.y, B.w, B.h, 3); else ctx.rect(B.x, B.y, B.w, B.h);
+      ctx.fill();
+      B.lines.forEach((t, i) => { ctx.fillStyle = B.fg[i] || B.fg[0]; ctx.fillText(t, B.x + B.w / 2, B.y + 10.5 + i * 14); });
+    }
+  }
+  const PAINT = {
+    ret: paintFib, phy: paintFib, long: paintPos, short: paintPos,
+    line(ctx, d, g) {
+      ctx.lineWidth = d.w; ctx.strokeStyle = d.color;
+      ctx.beginPath(); ctx.moveTo(g.ax, g.ay); ctx.lineTo(g.bx, g.by); ctx.stroke();
+    },
+    hline(ctx, d, g) {
+      const y = crisp(g.y1, d.w);
+      ctx.lineWidth = d.w; ctx.strokeStyle = d.color;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(g.w, y); ctx.stroke();
+      if (!d.lab) return;
+      ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+      halo(ctx, fmt(d.p1, precision), g.w - 4, y - 1 - d.w / 2, d.color);
+    },
+    rect(ctx, d, g) {
+      const x = crisp(g.xa, d.w), y = crisp(g.ya, d.w), w = Math.round(g.xb - g.xa), h = Math.round(g.yb - g.ya);
+      if (d.fill) { ctx.fillStyle = rgba(d.color, 0.14); ctx.fillRect(x, y, w, h); }
+      ctx.lineWidth = d.w; ctx.strokeStyle = d.color; ctx.strokeRect(x, y, w, h);
+    },
+    text(ctx, d, g, hot) {
+      if (!d.text) return;
+      ctx.font = `${d.size}px ${FONT}`; ctx.textBaseline = 'middle';
+      halo(ctx, d.text, g.x1, g.y1, d.color);
+      if (!hot) return;
+      ctx.lineWidth = 1; ctx.strokeStyle = '#4aa3ff'; ctx.setLineDash([3, 3]);
+      ctx.strokeRect(Math.round(g.xa) - 3.5, Math.round(g.ya) + 0.5, Math.round(g.xb - g.xa) + 7, Math.round(g.yb - g.ya));
+      ctx.setLineDash([]);
+    },
+    rule(ctx, d, g) {
+      const col = g.up ? '#26a69a' : '#ef5350', mx = (g.x1 + g.x2) / 2, my = (g.y1 + g.y2) / 2, B = g.box;
+      ctx.fillStyle = rgba(col, 0.13); ctx.fillRect(g.xa, g.ya, g.xb - g.xa, g.yb - g.ya);
+      ctx.lineWidth = 1; ctx.strokeStyle = col;
+      arrow(ctx, crisp(mx, 1), g.y1, crisp(mx, 1), g.y2); arrow(ctx, g.x1, crisp(my, 1), g.x2, crisp(my, 1));
+      ctx.fillStyle = col; ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(B.x, B.y, B.w, B.h, 3); else ctx.rect(B.x, B.y, B.w, B.h);
+      ctx.fill();
+      ctx.fillStyle = '#0d1117'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      g.txt.forEach((t, i) => ctx.fillText(t, B.x + B.w / 2, B.y + 10.5 + i * 14));
+    },
+  };
+  function paintDraws(ctx) {
+    const list = drawsOf(cfg.symbol);
+    ctx.save();
+    ctx.lineJoin = ctx.lineCap = 'round';
+    for (const d of draft ? [...list, draft] : list) {
+      const g = geom(d);
+      if (!g) continue;
+      const hot = d === sel || d === hov || d === draft;
+      ctx.font = `11px ${FONT}`; ctx.textAlign = 'left';
+      PAINT[d.k](ctx, d, g, hot);
+      if (!hot) continue;
+      for (const q of g.hs) {
+        ctx.beginPath(); ctx.arc(q.x, q.y, 4.5, 0, 2 * Math.PI);
+        ctx.fillStyle = '#0d1117'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#4aa3ff'; ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+  // La librería pinta los dibujos con el resto de la gráfica: se mueven y escalan con ella.
+  let askPaint = null;
+  const drawViews = [{
+    zOrder: () => 'top',
+    renderer: () => ({ draw: (target) => target.useMediaCoordinateSpace((s) => paintDraws(s.context)) }),
+  }];
+  candleS.attachPrimitive({
+    attached: (p) => { askPaint = p.requestUpdate; },
+    detached: () => { askPaint = null; },
+    updateAllViews: () => {},
+    paneViews: () => drawViews,
+    hitTest: (x, y) => (!tool && hit(x, y, 'mouse') ? { cursorStyle: 'pointer', externalId: 'dibujo', zOrder: 'top' } : null),
+  });
+  const redraw = () => { if (askPaint) askPaint(); };
+
+  function paneCell() { const pe = panes[0].getHTMLElement(); return pe && (pe.cells ? pe.cells[1] : pe); } // el panel de precio, sin su eje
+  function at(e, loose) { // el puntero dentro del panel de precio; null si cae fuera (salvo loose)
+    const c = paneCell();
+    if (!c) return null;
+    const r = c.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    return loose || (x >= 0 && y >= 0 && x <= r.width && y <= r.height) ? { x, y } : null;
+  }
+  function anchor(p, e, free) { // punto del panel → { t, p }; cerca del máximo o del mínimo de la vela, se pega (salvo free o Ctrl)
+    const i = Math.round(chart.timeScale().coordinateToLogical(p.x));
+    let price = candleS.coordinateToPrice(p.y);
+    if (i >= 0 && i < D.ms.length && !e.ctrlKey && !free) {
+      let best = e.pointerType === 'touch' ? 18 : 9;
+      for (const v of [D.h[i], D.l[i]]) {
+        const dy = Math.abs(candleS.priceToCoordinate(v) - p.y);
+        if (dy < best) { best = dy; price = v; }
+      }
+    }
+    return { t: secOf(i), p: price };
+  }
+  function place(d, n, p, e) { // lleva el punto n (1 o 2) del dibujo a donde está el puntero
+    if (POS[d.k]) { Object.assign(d, posAt(d.k, p, e)); return; } // recién puesta, la posición entera sigue al puntero
+    const a = anchor(p, e, d.k === 'text');
+    if (d.k === 'line' && e.shiftKey) a.p = d['p' + (3 - n)]; // con Mayús la línea queda horizontal
+    if (ONE_POINT[d.k]) { d.t1 = d.t2 = a.t; d.p1 = d.p2 = a.p; return; }
+    d['t' + n] = a.t; d['p' + n] = a.p;
+  }
+  function freeze() { // mientras se dibuja o se arrastra un dibujo, el puntero no desplaza la gráfica (la rueda sí)
+    const on = !(tool || grab);
+    chart.applyOptions({ handleScroll: { pressedMouseMove: on, horzTouchDrag: on, vertTouchDrag: on }, handleScale: { pinch: on } });
+  }
+
+  // Opciones del dibujo seleccionado. Lo que se le cambie a uno (salvo las temporalidades y lo
+  // escrito) queda en cfg.drawDef y es como nace el siguiente de su clase.
+  const dcEl = $('drawCfg');
+  const KIND = { line: 'Línea', hline: 'Línea horizontal', rect: 'Rectángulo', text: 'Texto', rule: 'Regla', ret: 'Retroceso de Fibonacci', phy: 'PHY', long: 'Posición larga', short: 'Posición corta' };
+  const ALL_IVS = INTERVALS.map((x) => x[0]);
+  $('dcIvs').append(...INTERVALS.map(([iv, text]) => { const b = mk('button', '', text); b.type = 'button'; b.dataset.iv = iv; return b; }));
+  function syncDrawCfg() {
+    if (!sel) cfgFor = null; else if (cfgFor) cfgFor = sel; // abiertas, siguen a la selección
+    dcEl.hidden = !cfgFor;
+    if (!cfgFor) return;
+    $('dcTitle').textContent = KIND[sel.k];
+    dcEl.dataset.kind = sel.k;
+    for (const r of dcEl.querySelectorAll('[data-for]')) r.hidden = !r.dataset.for.split(' ').includes(sel.k); // cada clase, sus opciones
+    for (const b of $('dcIvs').children) b.classList.toggle('on', !sel.ivs || sel.ivs.includes(b.dataset.iv));
+    for (const f of dcEl.querySelectorAll('[data-o]')) {
+      const v = sel[f.dataset.o];
+      if (f.type === 'checkbox') f.checked = !!v;
+      else if (v !== undefined && f !== document.activeElement) f.value = 'price' in f.dataset ? +v.toFixed(precision) : v;
+    }
+  }
+  dcEl.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b || !sel) return;
+    if (!b.dataset.iv) { cfgFor = null; syncTools(); return; } // cerrar
+    const on = new Set(sel.ivs || ALL_IVS); // en qué temporalidades se ve: al menos en una
+    if (!on.delete(b.dataset.iv)) on.add(b.dataset.iv); else if (!on.size) return;
+    if (on.size === ALL_IVS.length) delete sel.ivs; else sel.ivs = ALL_IVS.filter((iv) => on.has(iv));
+    save(); syncTools();
+  });
+  dcEl.addEventListener('input', (e) => {
+    const f = e.target, k = f.dataset.o;
+    if (!k || !sel) return;
+    let v = f.value;
+    if (f.type === 'checkbox') v = f.checked;
+    else if (f.type === 'number') {
+      v = f.step === 'any' ? +f.value : Math.round(+f.value);
+      if (!(v >= (f.min === '' ? 0 : +f.min) && v <= (f.max === '' ? Infinity : +f.max)) || !(v > 0)) return;
+    } else if (k === 'text') { v = v.trim(); if (!v) return; } // un texto no se queda vacío
+    if ('price' in f.dataset) { // entrada, objetivo o stop: mientras se escribe, solo vale si deja la posición en orden
+      const q = { ...sel, [k]: v }, up = sel.k === 'long' ? 1 : -1;
+      if (!((q.p2 - q.p1) * up > 0 && (q.p1 - q.sl) * up > 0)) return;
+      sel[k] = v; save(); redraw(); return;
+    }
+    sel[k] = v;
+    if (k !== 'text') for (const kk of POS[sel.k] ? Object.keys(POS) : [sel.k]) cfg.drawDef[kk][k] = v; // el capital y el riesgo valen para largas y cortas
+    save(); redraw();
+  });
+
+  function syncTools() {
+    for (const b of $('tools').children) if (b.dataset.tool) b.classList.toggle('on', b.dataset.tool === tool);
+    $('drawDel').hidden = $('drawCfgBtn').hidden = !sel;
+    syncDrawCfg();
+    $('drawCfgBtn').classList.toggle('on', !!cfgFor);
+    el.style.touchAction = tool ? 'none' : '';
+    freeze(); redraw();
+    syncBack();
+  }
+  function arm(k) { // arma una herramienta, o la suelta con null
+    if (k && !D.ms.length) return;
+    closeText(true);
+    tool = k; draft = null; press = null;
+    if (k) sel = null;
+    syncTools();
+  }
+  function select(d) { if (sel !== d) { sel = d; syncTools(); } }
+  function addDraw(d) { (cfg.draws[cfg.symbol] = drawsOf(cfg.symbol)).push(sel = d); save(); } // el dibujo queda en la gráfica, seleccionado
+  function removeSel() {
+    const list = drawsOf(cfg.symbol), j = list.indexOf(sel);
+    if (j < 0) return;
+    list.splice(j, 1);
+    if (!list.length) delete cfg.draws[cfg.symbol];
+    sel = hov = null; save(); syncTools();
+  }
+  function commitDraft() {
+    const d = draft;
+    draft = null; tool = null;
+    if (d.k === 'text') { syncTools(); openText(d); return; } // falta escribirlo
+    // Una línea o una regla necesitan dos puntos distintos; un Fibonacci, dos precios distintos;
+    // un rectángulo, las dos cosas.
+    const dp = d.p1 !== d.p2, dt = d.t1 !== d.t2;
+    if (ONE_POINT[d.k] || POS[d.k] || (d.k === 'rect' ? dp && dt : d.k === 'ret' || d.k === 'phy' ? dp : dp || dt)) addDraw(d);
+    syncTools();
+  }
+  function dragTo(e) {
+    const p = at(e, true), d = grab.d, o = grab.o;
+    if (!p || (!grab.moved && Math.hypot(p.x - press.x, p.y - press.y) < 3)) return;
+    grab.moved = true;
+    if (POS[d.k] && grab.part !== 'body') posDrag(d, grab.part, p, e);
+    else if (grab.part !== 'body') place(d, grab.part === 'p1' ? 1 : 2, p, e);
+    else if (d.k === 'hline') { // solo sube y baja, y se pega al máximo o al mínimo de la vela que hay bajo el puntero
+      d.p1 = d.p2 = anchor({ x: p.x, y: candleS.priceToCoordinate(o.p1) + p.y - press.y }, e).p;
+    } else { // el dibujo entero: las mismas velas y los mismos píxeles para los dos puntos
+      const ts = chart.timeScale();
+      const di = Math.round(ts.coordinateToLogical(p.x)) - Math.round(ts.coordinateToLogical(press.x)), dy = p.y - press.y;
+      for (const n of [1, 2]) {
+        d['t' + n] = secOf(logicalOf(o['t' + n]) + di);
+        d['p' + n] = candleS.coordinateToPrice(candleS.priceToCoordinate(o['p' + n]) + dy);
+      }
+      if (POS[d.k]) d.sl = candleS.coordinateToPrice(candleS.priceToCoordinate(o.sl) + dy);
+    }
+    redraw();
+  }
+
+  // Un texto se escribe ahí mismo, en un campo sobre la gráfica: Intro (o tocar fuera) lo deja y
+  // Esc lo descarta. Después se cambia en sus opciones.
+  const dtEl = $('drawText');
+  let editAt = 0;
+  function openText(d) {
+    const g = geom(d), c = paneCell();
+    if (!g || !c) return;
+    const r = c.getBoundingClientRect(), wr = $('work').getBoundingClientRect();
+    editing = d; editAt = Date.now();
+    dtEl.value = ''; dtEl.hidden = false;
+    dtEl.style.left = `${Math.max(2, Math.min(r.left - wr.left + g.x1 - 7, wr.width - dtEl.offsetWidth - 2))}px`;
+    dtEl.style.top = `${Math.max(2, r.top - wr.top + g.y1 - dtEl.offsetHeight / 2)}px`;
+    dtEl.focus();
+  }
+  function closeText(store) {
+    const d = editing, text = dtEl.value.trim();
+    if (!d) return;
+    editing = null; dtEl.hidden = true;
+    if (store && text) { d.text = text; addDraw(d); }
+    syncTools();
+  }
+  dtEl.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== 'Escape') return;
+    e.preventDefault(); e.stopPropagation();
+    closeText(e.key === 'Enter');
+  });
+  dtEl.addEventListener('blur', () => {
+    // El mismo toque que lo abrió puede quitarle el foco enseguida: se le devuelve en vez de cerrar.
+    if (editing && Date.now() - editAt < 400) { setTimeout(() => { if (editing) dtEl.focus(); }, 0); return; }
+    closeText(true);
+  });
+
+  $('tools').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.tool) arm(tool === b.dataset.tool ? null : b.dataset.tool);
+    else if (b.id === 'drawDel') removeSel();
+    else { cfgFor = cfgFor ? null : sel; syncTools(); }
+  });
+  // En captura: se decide antes de que la librería vea el gesto.
+  el.addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary || e.button !== 0 || !D.ms.length) return;
+    closeText(true);
+    const p = at(e);
+    if (!p) return;
+    press = { x: p.x, y: p.y, h: null };
+    if (tool) {
+      if (draft) { place(draft, 2, p, e); draftSecond = true; }
+      else {
+        const a = anchor(p, e, tool === 'text');
+        draft = { k: tool, t1: a.t, p1: a.p, t2: a.t, p2: a.p, ...cfg.drawDef[tool] };
+        if (tool === 'text') draft.text = '';
+        if (POS[tool]) Object.assign(draft, posAt(tool, p, e));
+        draftSecond = !!(ONE_POINT[tool] || POS[tool]); // las de un solo punto (y la posición) quedan puestas al soltar
+      }
+      redraw();
+      return;
+    }
+    const h = press.h = hit(p.x, p.y, e.pointerType);
+    if (h && (e.pointerType === 'mouse' || h.d === sel)) { // con el dedo primero se selecciona tocando: arrastrar sin más desplaza la gráfica
+      sel = h.d;
+      grab = { d: h.d, part: h.part, o: { ...h.d }, moved: false };
+      syncTools();
+    }
+  }, true);
+  el.addEventListener('touchmove', (e) => { if ((tool || grab) && e.cancelable) e.preventDefault(); }, { passive: false, capture: true });
+  el.addEventListener('dblclick', (e) => { // doble clic sobre un dibujo abre sus opciones
+    const p = tool ? null : at(e), h = p && hit(p.x, p.y, 'mouse');
+    if (h) { sel = cfgFor = h.d; syncTools(); }
+  });
+  addEventListener('pointermove', (e) => {
+    if (!e.isPrimary) return;
+    if (grab) { dragTo(e); return; }
+    const over = el.contains(e.target);
+    if (draft) {
+      if (press || over) { place(draft, 2, at(e, true), e); redraw(); }
+      return;
+    }
+    if (e.pointerType !== 'mouse') return;
+    const p = over && !tool ? at(e) : null, h = p ? hit(p.x, p.y, 'mouse') : null, d = h ? h.d : null;
+    if (d !== hov) { hov = d; redraw(); }
+  });
+  addEventListener('pointerup', (e) => {
+    if (!press || !e.isPrimary) return;
+    const pr = press, p = at(e, true);
+    press = null;
+    const still = !p || Math.hypot(p.x - pr.x, p.y - pr.y) < 6;
+    if (draft) { if (draftSecond || !still) commitDraft(); return; } // dos clics, o un solo arrastre
+    if (grab) { if (grab.moved) save(); grab = null; syncTools(); return; }
+    if (still) select(pr.h ? pr.h.d : null);
+  });
+  addEventListener('pointercancel', (e) => {
+    if (!press || !e.isPrimary) return;
+    press = null;
+    if (draft && (ONE_POINT[draft.k] || POS[draft.k])) { draft = null; redraw(); } // no llegó a soltarse: no se pone
+    if (grab) { Object.assign(grab.d, grab.o); grab = null; syncTools(); }
+  });
+
+  // ---------- Panel de indicadores ----------
+  const cfgEl = $('cfg');
+  for (const [id, key] of [['fibRet', 'ret'], ['fibPhy', 'phy']]) {
+    $(id).append(...cfg.fib[key].map((_, i) => {
+      const row = mk('div', 'row');
+      row.innerHTML =
+        `<label class="tick"><input type="checkbox" data-k="fib.${key}.${i}.on" aria-label="Nivel ${i + 1}"></label>` +
+        `<input type="number" data-k="fib.${key}.${i}.v" min="-10" max="50" step="0.001" aria-label="Valor">` +
+        `<input type="color" data-k="fib.${key}.${i}.color" aria-label="Color">`;
+      return row;
+    }));
+  }
+  $('maRows').append(...cfg.ma.map((_, i) => {
+    const row = mk('div', 'row');
+    row.innerHTML =
+      `<label class="tick"><input type="checkbox" data-k="ma.${i}.on" aria-label="Media ${i + 1}"></label>` +
+      `<select data-k="ma.${i}.type"><option>EMA</option><option>SMA</option></select>` +
+      `<input type="number" data-k="ma.${i}.len" min="1" max="500" step="1" aria-label="Longitud">` +
+      `<input type="color" data-k="ma.${i}.color" aria-label="Color">`;
+    return row;
+  }));
+  const fields = [...cfgEl.querySelectorAll('[data-k]')];
+  function ref(path) { // → [objeto, clave]
+    const ks = path.split('.');
+    let o = cfg;
+    for (let i = 0; i < ks.length - 1; i++) o = o[ks[i]];
+    return [o, ks[ks.length - 1]];
+  }
+  function syncForm() {
+    for (const f of fields) {
+      const [o, k] = ref(f.dataset.k);
+      if (f.type === 'checkbox') f.checked = o[k]; else f.value = o[k];
+    }
+    cfgEl.querySelector('[data-k="sqz.bbMult"]').disabled = cfg.sqz.lazyBear;
+  }
+  function applyCfg() {
+    cfg.ma.forEach((m, i) => maS[i].applyOptions({ visible: m.on, color: m.color }));
+    volS.applyOptions({ visible: cfg.volume });
+    diPS.applyOptions({ visible: cfg.adx.di });
+    diMS.applyOptions({ visible: cfg.adx.di });
+    levelLine.applyOptions({ price: cfg.adx.level });
+    chart.priceScale('right', 0).applyOptions({ mode: cfg.log ? LWC.PriceScaleMode.Logarithmic : LWC.PriceScaleMode.Normal });
+    syncForm(); syncBar();
+    legendIdx = -1;
+    renderAll();
+    syncTools(); // los niveles de Fibonacci también son ajustes
+  }
+  let cfgTimer = 0;
+  cfgEl.addEventListener('input', (e) => {
+    const f = e.target;
+    if (!f.dataset.k) return;
+    const [o, k] = ref(f.dataset.k);
+    if (f.type === 'checkbox') o[k] = f.checked;
+    else if (f.type === 'number') {
+      const v = +f.value, lo = +f.min, hi = +f.max;
+      if (!(v >= lo && v <= hi)) return;               // a medio escribir o fuera de rango
+      o[k] = f.step === '1' ? Math.round(v) : v;
+    } else o[k] = f.value;
+    clearTimeout(cfgTimer);
+    cfgTimer = setTimeout(() => { save(); applyCfg(); }, f.type === 'number' || f.type === 'color' ? 250 : 0);
+  });
+  $('cfgBtn').addEventListener('click', () => {
+    cfgEl.hidden = !cfgEl.hidden;
+    $('cfgBtn').classList.toggle('on', !cfgEl.hidden);
+    syncBack();
+  });
+  $('resetBtn').addEventListener('click', () => {
+    const keep = { symbol: cfg.symbol, interval: cfg.interval, tabs: cfg.tabs, tab: cfg.tab, lists: cfg.lists, side: cfg.side, names: cfg.names, draws: cfg.draws, v: cfg.v };
+    cfg = Object.assign(clone(DEFAULTS), keep);
+    save(); applyCfg();
+  });
+
+  // ---------- Atrás, en el teléfono ----------
+  // El gesto o el botón de atrás cierra lo que haya abierto sobre la gráfica (menú, herramienta
+  // armada, opciones de un dibujo, indicadores, lista) en vez de salir de la app. Mientras haya algo
+  // abierto se mantiene una entrada propia en el historial: "atrás" la consume y se cierra lo de
+  // más encima; si se cierra a mano, la entrada se retira sola.
+  const touchUi = matchMedia('(pointer: coarse)');
+  let backArmed = !!(history.state && history.state.velas); // hay una entrada nuestra en el historial
+  let backing = false;                                      // la estamos retirando nosotros
+  const overlayOpen = () => !menuEl.hidden || !!tool || !!cfgFor || !cfgEl.hidden || (narrow.matches && cfg.side);
+  function syncBack() {
+    if (!touchUi.matches || backing) return;
+    const open = overlayOpen();
+    if (open && !backArmed) { history.pushState({ velas: 1 }, ''); backArmed = true; }
+    else if (!open && backArmed) {
+      backArmed = false; backing = true; history.back();
+      setTimeout(() => { backing = false; }, 600); // por si el navegador no avisa
+    }
+  }
+  addEventListener('popstate', () => {
+    if (backing) { backing = false; syncBack(); return; }
+    if (!backArmed) return;
+    backArmed = false;
+    if (!menuEl.hidden) hideMenu();
+    else if (tool) arm(null);
+    else if (cfgFor) { cfgFor = null; syncTools(); }
+    else if (!cfgEl.hidden) { cfgEl.hidden = true; $('cfgBtn').classList.remove('on'); }
+    else if (narrow.matches && cfg.side) { cfg.side = false; save(); syncBar(); }
+    syncBack(); // si quedó algo abierto, el siguiente "atrás" lo cierra
+  });
+
+  // ---------- Arranque ----------
+  // Servida por https es instalable; el service worker guarda la cáscara para abrir sin red.
+  if (location.protocol !== 'file:') { // desde un archivo local el navegador no deja leer el manifiesto
+    const link = document.head.appendChild(document.createElement('link'));
+    link.rel = 'manifest'; link.href = 'manifest.webmanifest';
+  }
+  if ((location.protocol === 'https:' || location.hostname === 'localhost') && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  // Ya instalada (app de escritorio, de tienda o agregada desde el navegador): no se ofrece instalarla.
+  if (window.velasEscritorio || navigator.standalone === true || matchMedia('(display-mode: standalone)').matches) $('instalarP').hidden = true;
+  window.velas = {
+    chart, series: { candle: candleS, sqz: sqzS, adx: adxS }, get data() { return D; }, get cfg() { return cfg; }, get ind() { return I; },
+    draw: { geom, get tool() { return tool; }, get sel() { return sel; }, get editing() { return editing; }, get list() { return drawsOf(cfg.symbol); } },
+    tabs: { show: showTab, open: openTab, close: closeTab, has: (i) => snaps.has(cfg.tabs[i]) }, future: futAt,
+  };
+  syncBar();
+  applyCfg();
+  load(cfg.symbol, cfg.interval);
+})();

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Abre Velas como ventana propia dentro del Brave que ya está corriendo (un proceso más, no otro navegador).
+DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+exec brave-browser --app="file://$DIR/index.html" "$@"

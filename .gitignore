@@ -1,0 +1,19 @@
+# Android: lo que genera gradle y la ruta local del SDK
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+# Bundles firmados (se generan; van a Play, no al repo)
+dist/
+# Llaves de firma: viven fuera del repo, nunca aquí
+*.jks
+*.keystore
+*.p12
+# Python
+__pycache__/
+# Notas y ajustes locales de Claude Code (tienen su propio historial, aparte)
+.claude/
+# Respaldos de antes de git (tgz de la fuente)
+.respaldo/
+# Escritorio: lo que compila cargo si se corre fuera de Docker
+escritorio/target/

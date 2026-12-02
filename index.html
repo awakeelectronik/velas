@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1117">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Velas">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<title>Velas</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230d1117'/%3E%3Cpath d='M5 2v12M11 3v11' stroke='%237d8796'/%3E%3Crect x='3.5' y='5' width='3' height='6' fill='%2326a69a'/%3E%3Crect x='9.5' y='6' width='3' height='5' fill='%23ef5350'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #0d1117; --panel: #141a23; --line: #222a36; --text: #c9d1dc; --muted: #7d8796;
+    --accent: #4aa3ff; --up: #26a69a; --down: #ef5350; --warn: #ffb300;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; overscroll-behavior: none; } /* arrastrar hacia abajo no recarga la página */
+  body { height: 100dvh; } /* en el teléfono, sin contar la barra del navegador */
+  body {
+    display: flex; flex-direction: column; overflow: hidden;
+    /* Teléfono: nada queda bajo la muesca ni bajo la barra de gestos, y la página no se amplía con dos dedos (la gráfica tiene su propio zoom). */
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    touch-action: pan-x pan-y; -webkit-tap-highlight-color: transparent;
+    background: var(--bg); color: var(--text);
+    font: 12px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  button {
+    background: none; border: 1px solid transparent; border-radius: 4px;
+    padding: 3px 7px; cursor: pointer; color: var(--muted); white-space: nowrap;
+  }
+  button:hover { color: var(--text); background: #1a212c; }
+  button.on { color: var(--text); background: #1e2733; border-color: var(--line); }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+
+  #tabs { /* una pestaña por gráfica, como en el navegador; la que se ve se funde con la barra */
+    flex: none; display: flex; align-items: flex-end; padding: calc(5px + env(safe-area-inset-top)) 6px 0; user-select: none;
+  }
+  #tabList { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  #tabList::-webkit-scrollbar { display: none; }
+  .tab {
+    flex: 0 1 132px; width: 132px; min-width: 96px; height: 27px; display: flex; align-items: center; gap: 6px; padding: 0 1px 0 8px;
+    color: var(--muted); cursor: pointer; border: solid transparent; border-width: 0 2px; border-radius: 6px 6px 0 0;
+  }
+  .tab:hover { background: #121821; }
+  .tab.on { background: var(--panel); box-shadow: inset 0 2px var(--accent); min-width: max-content; } /* la que se ve nunca se recorta */
+  .tab .tk { font-weight: 600; letter-spacing: .02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tab.on .tk { color: var(--text); }
+  .tab .iv { flex: 1; font-size: 10px; }
+  .tab button { visibility: hidden; padding: 0 5px; font-size: 13px; line-height: 17px; }
+  .tab:hover button, .tab.on button { visibility: visible; }
+  #tabList.one button { display: none; }
+  #tabAdd { flex: none; margin: 0 0 3px 2px; padding: 1px 8px; font-size: 15px; line-height: 19px; }
+  .dropL { border-left-color: var(--accent) !important; }
+  .dropR { border-right-color: var(--accent) !important; }
+  #menu { /* clic derecho sobre un símbolo de la lista */
+    position: fixed; z-index: 30; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
+  }
+  #menu button { display: block; width: 100%; padding: 5px 10px; text-align: left; color: var(--text); }
+
+  #bar {
+    display: flex; align-items: center; gap: 4px; padding: 5px 8px;
+    border-bottom: 1px solid var(--line); background: var(--panel); min-height: 36px;
+  }
+  #sym {
+    width: 124px; padding: 4px 7px; border-radius: 4px; border: 1px solid var(--line);
+    background: var(--bg); font-weight: 600; letter-spacing: .02em; text-transform: uppercase;
+  }
+  #fav, #viewBtn { font-size: 14px; padding: 1px 5px; }
+  #mkt {
+    appearance: none; flex: none; width: 82px; padding: 3px 7px; cursor: pointer; color: var(--muted);
+    background: none; border: 1px solid transparent; border-radius: 4px; color-scheme: dark;
+  }
+  #mkt:hover { color: var(--text); background: #1a212c; }
+  #mkt option, #mkt optgroup { color: var(--text); background: var(--panel); }
+  #fav.on { color: var(--warn); background: none; border-color: transparent; }
+  #ivs { display: flex; gap: 1px; }
+  .sep { width: 1px; align-self: stretch; margin: 2px 5px; background: var(--line); flex: none; }
+  .grow { flex: 1; }
+  #status { color: var(--muted); display: flex; align-items: center; gap: 5px; margin-right: 4px; white-space: nowrap; }
+  #status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+  #status.live::before { background: var(--up); }
+  #status.wait::before { background: var(--warn); }
+  #status.err::before { background: var(--down); }
+
+  #work { flex: 1; min-height: 0; display: flex; position: relative; }
+  #chart { flex: 1; min-width: 0; position: relative; }
+
+  #side {
+    flex: none; width: 196px; display: flex; flex-direction: column;
+    border-left: 1px solid var(--line); background: var(--panel); user-select: none;
+  }
+  #sideHead { display: flex; align-items: center; justify-content: space-between; padding: 5px 6px 5px 10px; border-bottom: 1px solid var(--line); }
+  #lists { flex: 1; overflow-y: auto; padding-bottom: 16px; overscroll-behavior: contain; }
+  .sec { border-top: 2px solid transparent; border-bottom: 2px solid transparent; }
+  .hd {
+    display: flex; align-items: center; gap: 4px; min-height: 26px; padding: 6px 4px 3px 8px; cursor: pointer;
+    color: var(--muted); font-size: 10px; letter-spacing: .08em; text-transform: uppercase;
+  }
+  .hd .car { width: 10px; }
+  .hd .nm, .it .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .it {
+    display: flex; align-items: center; gap: 7px; height: 25px; padding: 0 4px 0 22px; cursor: pointer;
+    border-top: 2px solid transparent; border-bottom: 2px solid transparent;
+  }
+  .it:hover, .it.ctx { background: #1a212c; }
+  .it.on { background: #1e2733; box-shadow: inset 2px 0 var(--accent); }
+  .it .tk { color: var(--text); font-weight: 600; letter-spacing: .02em; }
+  .it .nm { color: var(--muted); }
+  #lists button { display: none; padding: 0 5px; font-size: 13px; line-height: 17px; letter-spacing: 0; text-transform: none; }
+  #lists .hd:hover button, #lists .it:hover button, #lists button.sure { display: inline-block; }
+  #lists button.sure { color: var(--down); font-size: 11px; }
+  .inl {
+    flex: 1; min-width: 0; padding: 2px 6px; border-radius: 4px; border: 1px solid var(--accent);
+    background: var(--bg); text-transform: uppercase; user-select: text;
+  }
+  .sec > .inl { display: block; width: calc(100% - 28px); margin: 3px 6px 3px 22px; }
+  .dropB { border-top-color: var(--accent) !important; }
+  .dropA { border-bottom-color: var(--accent) !important; }
+  .dropIn > .hd { background: #1e2733; color: var(--text); }
+  .legend {
+    position: absolute; left: 8px; z-index: 3; pointer-events: none;
+    display: flex; flex-wrap: wrap; gap: 0 10px; max-width: calc(100% - 90px);
+    color: var(--muted); text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg);
+  }
+  #tools { /* herramientas de dibujo, sobre el borde izquierdo de la gráfica */
+    position: absolute; left: 6px; top: 72px; z-index: 4; display: flex; flex-direction: column; gap: 2px; padding: 2px;
+    background: rgba(20, 26, 35, .88); border: 1px solid var(--line); border-radius: 5px; user-select: none;
+  }
+  #tools button { padding: 4px 5px; font-size: 11px; min-width: 34px; }
+  #tools svg { display: block; margin: auto; }
+  #drawDel { color: var(--down); }
+  #drawCfg { /* opciones del dibujo seleccionado, junto a las herramientas */
+    position: absolute; left: 52px; top: 72px; z-index: 7; width: 222px; max-width: calc(100% - 58px); padding: 6px 10px 8px;
+    max-height: calc(100% - 78px); overflow-y: auto; overscroll-behavior: contain;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
+  }
+  #drawCfg .cap { color: var(--muted); }
+  #drawCfg input[type=number] { width: 48px; }
+  #drawCfg input[type=number][step=any] { width: 104px; } /* precios y capital */
+  #dcIvs { display: flex; flex-wrap: wrap; gap: 3px; margin: 4px 0 7px; }
+  #dcIvs button { border-color: var(--line); padding: 2px 6px; }
+  #dcIvs button.on { color: var(--text); background: #1c3a5c; border-color: #2f5f93; }
+  #drawCfg input[type=text] { flex: 1; min-width: 0; padding: 3px 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; }
+  #drawText { /* el texto que se está poniendo, sobre la gráfica */
+    position: absolute; z-index: 8; width: 190px; max-width: calc(100% - 4px); padding: 3px 6px;
+    background: var(--bg); border: 1px solid var(--accent); border-radius: 4px;
+  }
+  .legend b { color: var(--text); font-weight: 600; }
+  .legend .v { color: var(--text); }
+  .up { color: var(--up) !important; } .down { color: var(--down) !important; }
+
+  #cfg {
+    position: absolute; top: 4px; right: 8px; z-index: 10; width: 292px; padding: 10px 12px 12px;
+    max-height: calc(100% - 14px); overflow: auto; overscroll-behavior: contain;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
+  }
+  .pop h3 { margin: 10px 0 6px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .pop h3:first-child { margin-top: 0; }
+  .pop .row { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+  #cfg .grid { display: grid; grid-template-columns: 1fr 64px 1fr 64px; gap: 5px 6px; align-items: center; }
+  .pop label { display: flex; align-items: center; gap: 5px; }
+  .pop .tick { flex: none; }
+  .pop input[type=number], .pop select {
+    background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; width: 64px;
+  }
+  .pop select { width: auto; flex: 1; min-width: 0; }
+  .pop input[type=color] { width: 26px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; }
+  .pop input:disabled { opacity: .4; }
+  #cfg .fibs { display: flex; gap: 16px; align-items: flex-start; }
+  #cfg .fibs .cap { color: var(--muted); }
+  #cfg .about { color: var(--muted); font-size: 12px; line-height: 1.45; margin: 4px 0 8px; }
+  #cfg .about a { color: var(--accent); }
+  #cfg .foot { margin-top: 12px; display: flex; justify-content: space-between; color: var(--muted); }
+  #cfg .foot button { border-color: var(--line); }
+
+  #toast {
+    position: absolute; left: 50%; bottom: 36px; transform: translateX(-50%); z-index: 20;
+    padding: 7px 12px; border-radius: 5px; background: #2a1c1f; border: 1px solid #5a2b31; color: #ffc9cd;
+  }
+  [hidden] { display: none !important; }
+
+  /* Sin mouse no hay "pasar por encima": los botones de la lista quedan a la vista y todo se agranda. */
+  @media (hover: none) {
+    #lists button { display: inline-block; }
+    #tools button:not(.on):not(#drawDel):hover, #dcIvs button:not(.on):hover { color: var(--muted); background: none; } /* tras tocar, el botón no queda como armado */
+    .tab:not(.on) button { display: none; } /* se cierra la pestaña que se ve */
+    .tab:not(.on) { min-width: 74px; }
+    .tab:not(.on):hover, #tabAdd:hover { color: var(--muted); background: none; }
+  }
+  @media (pointer: coarse) {
+    button, #mkt { min-height: 32px; min-width: 32px; }
+    #sym, .inl, .pop input[type=number], .pop input[type=text], #drawText, .pop select { font-size: 16px; } /* menos de 16 px hace que iOS amplíe al enfocar */
+    #sym { min-height: 32px; }
+    .it { height: 36px; }
+    .hd { min-height: 34px; }
+    #lists button { min-width: 32px; }
+    .tab { height: 34px; }
+    #tabAdd { margin-bottom: 1px; min-width: 36px; }
+    #menu button { padding: 5px 14px; }
+    /* Paneles de ajustes: renglones, casillas y colores del tamaño del dedo. */
+    .pop .row { min-height: 34px; margin: 2px 0; }
+    .pop label { min-height: 32px; }
+    .pop input[type=checkbox] { width: 20px; height: 20px; margin: 0 3px 0 0; flex: none; }
+    .pop .tick { min-width: 32px; min-height: 34px; justify-content: center; } /* una casilla sola: el toque vale en todo su recuadro */
+    .pop .tick input { margin: 0; }
+    .pop input[type=number], .pop input[type=text], .pop select { min-height: 34px; }
+    .pop input[type=color] { width: 36px; height: 34px; flex: none; }
+    .pop button { min-width: 34px; }
+    #cfg .grid { gap: 7px 6px; }
+    #cfg { width: 326px; } /* caben las dos columnas de Fibonacci con sus colores */
+    #cfg .fibs { gap: 10px; }
+  }
+  /* Pantalla baja (teléfono apaisado): las herramientas van en dos columnas y sus opciones empiezan arriba. */
+  @media (max-height: 520px) {
+    #tools { top: 40px; display: grid; grid-auto-flow: column; grid-template-rows: repeat(6, auto); }
+    #drawCfg { top: 4px; left: 98px; max-width: calc(100% - 104px); max-height: calc(100% - 10px); }
+  }
+  /* Pantalla angosta: la barra va en dos renglones y la lista es un cajón sobre la gráfica. */
+  @media (max-width: 760px) {
+    #bar { flex-wrap: wrap; row-gap: 3px; padding: 5px 6px; }
+    #symForm { flex: 1; min-width: 84px; }
+    #sym { width: 100%; }
+    #bar .sep, #bar .grow { display: none; }
+    #status { font-size: 0; gap: 0; margin: 0 2px; } /* queda solo el punto de color */
+    #cfgBtn { font-size: 0; }
+    #cfgBtn::before { content: "⚙"; font-size: 15px; }
+    #ivs { order: 10; flex: 1; justify-content: space-between; }
+    #ivs button { flex: 1; padding-left: 0; padding-right: 0; }
+    #viewBtn, #logBtn { order: 11; }
+    #side {
+      position: absolute; top: 0; right: 0; bottom: 0; z-index: 8; width: min(82vw, 300px);
+      box-shadow: -8px 0 24px rgba(0, 0, 0, .5);
+    }
+    .legend { font-size: 11px; gap: 0 8px; max-width: calc(100% - 64px); }
+    #cfg { right: 6px; max-width: calc(100% - 12px); }
+  }
+</style>
+</head>
+<body>
+<nav id="tabs" aria-label="Pestañas">
+  <div id="tabList" role="tablist"></div>
+  <button id="tabAdd" type="button" title="Pestaña nueva, con BTC (Alt+N)" aria-label="Pestaña nueva">+</button>
+</nav>
+<header id="bar">
+  <form id="symForm"><input id="sym" spellcheck="false" autocomplete="off" autocapitalize="characters" autocorrect="off" enterkeyhint="go" aria-label="Símbolo" title="Cripto de Binance o símbolo de la bolsa. Escribe y Enter (sol → SOLUSDT, aapl → $AAPL)"></form>
+  <button id="fav" type="button" title="Agregar a la lista o quitar de ella">☆</button>
+  <select id="mkt" aria-label="Acciones, índices, materias primas y divisas" title="Acciones, índices, materias primas y divisas, con datos de la bolsa">
+    <option value="" hidden>Acciones ▾</option>
+    <optgroup label="Acciones">
+      <option value="$NVDA">NVDA · Nvidia</option>
+      <option value="$AAPL">AAPL · Apple</option>
+      <option value="$MSFT">MSFT · Microsoft</option>
+      <option value="$GOOGL">GOOGL · Alphabet</option>
+      <option value="$AMZN">AMZN · Amazon</option>
+      <option value="$META">META · Meta</option>
+      <option value="$TSLA">TSLA · Tesla</option>
+      <option value="$AVGO">AVGO · Broadcom</option>
+      <option value="$TSM">TSM · TSMC</option>
+      <option value="$BRKB">BRKB · Berkshire Hathaway</option>
+      <option value="$LLY">LLY · Eli Lilly</option>
+      <option value="$JPM">JPM · JPMorgan</option>
+      <option value="$V">V · Visa</option>
+      <option value="$WMT">WMT · Walmart</option>
+      <option value="$XOM">XOM · Exxon Mobil</option>
+      <option value="$ORCL">ORCL · Oracle</option>
+      <option value="$NFLX">NFLX · Netflix</option>
+      <option value="$COST">COST · Costco</option>
+      <option value="$AMD">AMD · AMD</option>
+      <option value="$PLTR">PLTR · Palantir</option>
+      <option value="$UNH">UNH · UnitedHealth</option>
+      <option value="$JNJ">JNJ · Johnson &amp; Johnson</option>
+      <option value="$BAC">BAC · Bank of America</option>
+      <option value="$HD">HD · Home Depot</option>
+      <option value="$KO">KO · Coca-Cola</option>
+      <option value="$MCD">MCD · McDonald's</option>
+      <option value="$DIS">DIS · Disney</option>
+      <option value="$NKE">NKE · Nike</option>
+      <option value="$CRM">CRM · Salesforce</option>
+      <option value="$ADBE">ADBE · Adobe</option>
+      <option value="$ASML">ASML · ASML</option>
+      <option value="$INTC">INTC · Intel</option>
+      <option value="$UBER">UBER · Uber</option>
+      <option value="$SHOP">SHOP · Shopify</option>
+      <option value="$COIN">COIN · Coinbase</option>
+      <option value="$MSTR">MSTR · Strategy</option>
+      <option value="$BABA">BABA · Alibaba</option>
+      <option value="$MELI">MELI · Mercado Libre</option>
+      <option value="$NU">NU · Nubank</option>
+    </optgroup>
+    <optgroup label="Índices">
+      <option value="$SPX">SPX · S&amp;P 500 futuros</option>
+      <option value="$NDX">NDX · Nasdaq 100</option>
+      <option value="$DJI">DJI · Dow Jones</option>
+      <option value="$RUT">RUT · Russell 2000</option>
+      <option value="$VIX">VIX · Volatilidad</option>
+      <option value="$DXY">DXY · Índice dólar</option>
+      <option value="$SPY">SPY · ETF S&amp;P 500</option>
+      <option value="$QQQ">QQQ · ETF Nasdaq 100</option>
+      <option value="$IWM">IWM · ETF Russell 2000</option>
+      <option value="$SMH">SMH · ETF semiconductores</option>
+      <option value="$IBIT">IBIT · ETF Bitcoin</option>
+    </optgroup>
+    <optgroup label="Materias primas">
+      <option value="$GOLD">GOLD · Oro</option>
+      <option value="$SILVER">SILVER · Plata</option>
+      <option value="$PLATINUM">PLATINUM · Platino</option>
+      <option value="$COPPER">COPPER · Cobre</option>
+      <option value="$USOIL">USOIL · Petróleo WTI</option>
+      <option value="$UKOIL">UKOIL · Petróleo Brent</option>
+      <option value="$NATGAS">NATGAS · Gas natural</option>
+    </optgroup>
+    <optgroup label="Divisas">
+      <option value="$USDCOP">USDCOP · Dólar en pesos</option>
+      <option value="$EURUSD">EURUSD · Euro</option>
+      <option value="$USDMXN">USDMXN · Dólar en pesos mexicanos</option>
+      <option value="$USDBRL">USDBRL · Dólar en reales</option>
+    </optgroup>
+  </select>
+  <span class="sep"></span>
+  <nav id="ivs" aria-label="Temporalidad"></nav>
+  <span class="grow"></span>
+  <span id="status" class="wait">cargando</span>
+  <button id="viewBtn" type="button" title="Reiniciar vista: escalas, zoom y paneles (tecla R)">↺</button>
+  <button id="logBtn" type="button" title="Escala logarítmica">log</button>
+  <button id="sideBtn" type="button" title="Mostrar u ocultar la lista de seguimiento">Lista</button>
+  <button id="cfgBtn" type="button">Indicadores</button>
+</header>
+
+<div id="work">
+  <main id="chart"></main>
+  <div id="tools" role="toolbar" aria-label="Dibujo">
+    <button type="button" data-tool="line" title="Línea de A a B (Alt+T): un clic en cada extremo, o arrastra. Con Mayús queda horizontal" aria-label="Línea"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4.2 11.8 11.8 4.2"/><circle cx="3" cy="13" r="1.7"/><circle cx="13" cy="3" r="1.7"/></svg></button>
+    <button type="button" data-tool="hline" title="Línea horizontal (Alt+H): un clic en el precio" aria-label="Línea horizontal"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 8h4.8M9.7 8h4.8"/><circle cx="8" cy="8" r="1.7"/></svg></button>
+    <button type="button" data-tool="rect" title="Rectángulo (Alt+C): un clic en cada esquina, o arrastra" aria-label="Rectángulo"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="4" width="11" height="8" rx="1"/></svg></button>
+    <button type="button" data-tool="text" title="Texto (Alt+X): un clic donde va y se escribe ahí mismo" aria-label="Texto"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3.5 5V3.5h9V5M8 3.5v9M6.3 12.5h3.4"/></svg></button>
+    <button type="button" data-tool="rule" title="Regla (Alt+M): mide de A a B el cambio de precio, su porcentaje, las velas y el tiempo" aria-label="Regla"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 11.2 11.2 2 14 4.8 4.8 14z"/><path d="m4.3 8.9 1.1 1.1M6.6 6.6l1.1 1.1M8.9 4.3 10 5.4"/></svg></button>
+    <button type="button" data-tool="ret" title="Retroceso de Fibonacci (Alt+F): un clic en cada extremo, o arrastra">Fib</button>
+    <button type="button" data-tool="phy" title="PHY, extensiones de Fibonacci (Alt+P): un clic en cada extremo, o arrastra">PHY</button>
+    <button type="button" data-tool="long" title="Posición larga (Alt+L): un clic en la entrada; después se arrastran el objetivo, el stop y el final" aria-label="Posición larga"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke-width="1.4"><rect x="2.5" y="2.5" width="11" height="6" rx="1" stroke="#26a69a"/><rect x="2.5" y="8.5" width="11" height="5" rx="1" stroke="#ef5350"/><path d="M8 7.2V3.6M6.4 5.2 8 3.6l1.6 1.6" stroke="currentColor"/></svg></button>
+    <button type="button" data-tool="short" title="Posición corta (Alt+S): un clic en la entrada; después se arrastran el objetivo, el stop y el final" aria-label="Posición corta"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke-width="1.4"><rect x="2.5" y="2.5" width="11" height="5" rx="1" stroke="#ef5350"/><rect x="2.5" y="7.5" width="11" height="6" rx="1" stroke="#26a69a"/><path d="M8 8.8v3.6M6.4 10.8 8 12.4l1.6-1.6" stroke="currentColor"/></svg></button>
+    <button type="button" id="drawCfgBtn" title="Opciones del dibujo seleccionado (o doble clic sobre él)" aria-label="Opciones del dibujo" hidden>⚙</button>
+    <button type="button" id="drawDel" title="Borrar el dibujo seleccionado (Supr)" aria-label="Borrar el dibujo" hidden>✕</button>
+  </div>
+  <aside id="drawCfg" class="pop" aria-label="Opciones del dibujo" hidden>
+    <div class="row"><b id="dcTitle"></b><span class="grow"></span><button type="button" title="Cerrar" aria-label="Cerrar">×</button></div>
+    <div class="row" data-for="text"><input type="text" data-o="text" maxlength="120" autocomplete="off" spellcheck="false" aria-label="Texto"></div>
+    <div class="cap">Se ve en</div>
+    <div id="dcIvs"></div>
+    <div class="row" data-for="ret phy"><label><input type="checkbox" data-o="lab"> Etiquetas de nivel</label></div>
+    <div class="row" data-for="ret phy"><label><input type="checkbox" data-o="guide"> Línea entre los dos puntos</label></div>
+    <div class="row" data-for="phy"><label><input type="checkbox" data-o="shade"> Sombreado entre niveles</label></div>
+    <div class="row" data-for="line hline rect text"><label>Color <input type="color" data-o="color"></label><span class="grow"></span><label data-for="line hline rect">Grosor <input type="number" data-o="w" min="1" max="6" step="1"></label><label data-for="text">Tamaño <input type="number" data-o="size" min="8" max="48" step="1"></label></div>
+    <div class="row" data-for="hline"><label><input type="checkbox" data-o="lab"> Precio sobre la línea</label></div>
+    <div class="row" data-for="rect"><label><input type="checkbox" data-o="fill"> Relleno</label></div>
+    <div class="row" data-for="line rect ret phy"><label><input type="checkbox" data-o="ext"> Extender a la derecha</label></div>
+    <div class="row" data-for="long short"><span>Entrada</span><span class="grow"></span><input type="number" data-o="p1" data-price step="any" inputmode="decimal" aria-label="Entrada"></div>
+    <div class="row" data-for="long short"><span>Objetivo</span><span class="grow"></span><input type="number" data-o="p2" data-price step="any" inputmode="decimal" aria-label="Objetivo"></div>
+    <div class="row" data-for="long short"><span>Stop</span><span class="grow"></span><input type="number" data-o="sl" data-price step="any" inputmode="decimal" aria-label="Stop"></div>
+    <div class="row" data-for="long short"><span>Capital</span><span class="grow"></span><input type="number" data-o="acct" min="1" max="1000000000000" step="any" inputmode="decimal" aria-label="Capital"></div>
+    <div class="row" data-for="long short"><span>Riesgo hasta el stop, %</span><span class="grow"></span><input type="number" data-o="risk" min="0.01" max="100" step="any" inputmode="decimal" aria-label="Riesgo en porcentaje del capital"></div>
+    <div class="cap" data-for="long short">La cantidad sale de ahí: perder en el stop justo ese % del capital.</div>
+  </aside>
+  <input id="drawText" type="text" maxlength="120" autocomplete="off" spellcheck="false" enterkeyhint="done" placeholder="Texto" aria-label="Texto del dibujo" hidden>
+  <aside id="side" aria-label="Lista de seguimiento">
+    <div id="sideHead"><b>Lista</b><button id="secAdd" type="button" title="Crear una sección nueva">+ sección</button></div>
+    <div id="lists"></div>
+  </aside>
+  <aside id="cfg" class="pop" hidden>
+    <h3>Medias móviles</h3>
+    <div id="maRows"></div>
+
+    <h3>Squeeze Momentum</h3>
+    <div class="grid">
+      <span>BB longitud</span><input type="number" data-k="sqz.bbLen" min="2" max="500" step="1">
+      <span>BB mult.</span><input type="number" data-k="sqz.bbMult" min="0.1" max="10" step="0.1">
+      <span>KC longitud</span><input type="number" data-k="sqz.kcLen" min="2" max="500" step="1">
+      <span>KC mult.</span><input type="number" data-k="sqz.kcMult" min="0.1" max="10" step="0.1">
+    </div>
+    <div class="row"><label><input type="checkbox" data-k="sqz.useTR"> Usar True Range (KC)</label></div>
+    <div class="row"><label title="El script publicado por LazyBear calcula las Bollinger con el multiplicador de Keltner."><input type="checkbox" data-k="sqz.lazyBear"> Idéntico al script de LazyBear</label></div>
+
+    <h3>ADX</h3>
+    <div class="grid">
+      <span>Longitud DI</span><input type="number" data-k="adx.len" min="2" max="500" step="1">
+      <span>Suavizado</span><input type="number" data-k="adx.smooth" min="1" max="500" step="1">
+      <span>Nivel</span><input type="number" data-k="adx.level" min="0" max="100" step="1">
+    </div>
+    <div class="row"><span>Método</span>
+      <select data-k="adx.mode">
+        <option value="wilder">Wilder (clásico)</option>
+        <option value="sma">ADX and DI (media simple)</option>
+      </select>
+    </div>
+    <div class="row"><label><input type="checkbox" data-k="adx.di"> Mostrar +DI y −DI</label></div>
+
+    <h3>Fibonacci</h3>
+    <div class="fibs">
+      <div><span class="cap">Retroceso</span><div id="fibRet"></div></div>
+      <div><span class="cap">PHY</span><div id="fibPhy"></div></div>
+    </div>
+
+    <h3>Gráfica</h3>
+    <div class="row"><label><input type="checkbox" data-k="volume"> Volumen</label></div>
+
+    <h3>Acerca de</h3>
+    <p class="about">Velas es de MiCapi S.A.S. Es informativa: no es asesoría financiera ni una recomendación de inversión.</p>
+    <p class="about">Gráficas: TradingView Lightweight Charts™, Copyright (c) 2025 TradingView, Inc., <a href="https://www.tradingview.com/" target="_blank" rel="noopener">tradingview.com</a> (licencia Apache-2.0).</p>
+    <p class="about" id="instalarP"><a href="instalar.html">Instalar Velas en este equipo</a></p>
+    <p class="about"><a href="privacidad.html">Política de privacidad</a></p>
+
+    <div class="foot"><span>Datos: Binance Vision y Yahoo Finance</span><button id="resetBtn" type="button">Restablecer</button></div>
+  </aside>
+</div>
+
+
+<div id="menu" role="menu" hidden><button type="button" role="menuitem">Abrir en una pestaña nueva</button></div>
+<div id="toast" hidden role="alert"></div>
+
+<script src="vendor/lightweight-charts.standalone.production.js"></script>
+<script src="indicators.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

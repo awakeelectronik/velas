@@ -1,0 +1,251 @@
+# Velas
+
+Gráfica de velas liviana para cripto, acciones, índices, materias primas y divisas: medias móviles
+(EMA/SMA), Squeeze Momentum (LazyBear) y ADX. Cripto de Binance en vivo; lo demás, de la bolsa
+(Yahoo Finance) a través de un servidor propio mínimo. Sin cuenta y sin build.
+
+Velas es un subproducto de [MiCapi](https://micapi.com). El código está abierto a la vista y es gratis
+para uso personal y sin fines de lucro; el uso comercial requiere licencia (ver [Licencia](#licencia)).
+
+## Abrir
+
+    ./velas                # PC: ventana propia dentro de Brave, desde estos archivos
+    https://velas.andino.trade/   # teléfono y web: la misma app, publicada en pulsar
+
+En Android: abrir la dirección en Brave o Chrome → menú ⋮ → "Agregar a pantalla principal" /
+"Instalar app". En iPhone: Safari → Compartir → "Agregar a inicio". Queda como app a pantalla
+completa. En el PC (Windows, Mac o Linux) también se instala: los pasos de cada sistema están en
+https://velas.andino.trade/instalar.html (ver [Escritorio](#escritorio-windows-mac-y-linux)). La lista, las pestañas y los ajustes se guardan por aparato (no se sincronizan entre PC
+y teléfono).
+
+En el teléfono: un dedo desplaza la gráfica, dos la amplían y el dedo quieto saca el cursor con
+precio y fecha. El gesto o botón de atrás cierra lo que esté abierto (menú, herramienta armada,
+opciones de un dibujo, indicadores, lista) antes de salir. Apaisado, las herramientas de dibujo van
+en dos columnas. Instalada, abre también sin red (la app; las velas necesitan conexión).
+
+## Uso
+
+- Escribe un par en cualquier parte y Enter (`sol` → SOLUSDT, `ethbtc` → ETHBTC).
+- Acciones, índices, materias primas y divisas: menú **Acciones** o escribe el símbolo (`aapl`,
+  `lmnd`, `spx`, `dxy`, `vix`, `gold`, `usoil`, `usdcop`, `ecopetrol.cl`). Vienen de la bolsa y se
+  nombran con `$` ($AAPL). Lo escrito se busca primero como cripto de Binance, luego en la bolsa y
+  al final como perpetuo de Binance: `$eth` fuerza la bolsa y `xau.p` o `btc.p`, el perpetuo.
+- **Pestañas** (arriba, como en el navegador): cada una es una gráfica con su símbolo y su
+  temporalidad; lo que se escribe o se elige cambia la pestaña que se ve.
+  - `+` (Alt+N) abre una con BTC y la temporalidad de la actual. Desde la lista: clic derecho
+    sobre un símbolo → "Abrir en una pestaña nueva" (en el teléfono, dejar el dedo sobre él), o de
+    una vez con el botón del medio o Ctrl + clic.
+  - `×`, el botón del medio sobre la pestaña o Alt+W la cierran (la última no se cierra).
+    Alt+1…9 va a esa pestaña (9 = la última) y arrastrándolas se reordenan.
+  - Al volver a una pestaña aparece como se dejó (zoom, desplazamiento y escala de precio; en
+    escala logarítmica la de precio vuelve en automático) y se pone al día. Solo la que se ve
+    recibe datos: las demás no gastan red ni procesador, y sus velas ocupan ~0,2 MB cada una.
+  - Se guardan en el navegador (qué símbolo y qué temporalidad, no el encuadre); techo: 20. Los
+    dibujos son del símbolo, así que dos pestañas del mismo símbolo los comparten.
+- **Lista** (panel derecho, se oculta con el botón Lista): secciones con símbolos; un clic abre.
+  - Agregar: `+` en el título de una sección y escribe el símbolo, o ☆ con el que estás viendo.
+  - Quitar: `×` al pasar el mouse. Ordenar: arrastra un símbolo a otra posición o sección.
+  - Secciones: `+ sección` crea, `✎` renombra, `×` borra (si tiene símbolos pide un segundo clic),
+    clic en el título la pliega y arrastrando el título se mueve entera.
+- **Dibujo** (paleta sobre el borde izquierdo de la gráfica): línea (Alt+T), línea horizontal
+  (Alt+H), rectángulo (Alt+C), texto (Alt+X), regla (Alt+M), Fib (Alt+F), PHY (Alt+P) y posición
+  larga (Alt+L) o corta (Alt+S). Las de dos puntos se ponen con un clic en cada extremo o con un
+  solo arrastre; la línea horizontal, el texto y la posición, con un clic.
+  - Línea: de A a B, de tendencia, de soporte o la que haga falta; con Mayús queda horizontal.
+  - Línea horizontal: cruza toda la gráfica en ese precio y lo muestra a la derecha.
+  - Rectángulo: marca una zona. Se toma por el borde; por dentro se sigue arrastrando la gráfica.
+  - Texto: se escribe ahí mismo; Intro (o un clic fuera) lo deja y Esc lo descarta. Después se
+    cambia en sus opciones.
+  - Regla: de A a B, el cambio de precio, su porcentaje, las velas y el tiempo. Queda en la
+    gráfica hasta que se borre; recién puesta está seleccionada, así que Supr la quita.
+  - Posición larga o corta: un clic pone la entrada, con el objetivo al doble de distancia que el
+    stop. Sus asas mueven el objetivo, el stop, la entrada (y desde qué vela) y el final; tomada por
+    dentro se mueve entera. Muestra el % y el monto en el objetivo y en el stop, la relación
+    riesgo/beneficio, la cantidad para perder en el stop justo el % del capital elegido (y el
+    apalancamiento si la posición supera el capital) y qué pasó con las velas siguientes a la
+    entrada: objetivo alcanzado, stop tocado, los dos en la misma vela (no se sabe cuál fue primero),
+    o cómo va si sigue abierta. Precios exactos, capital y riesgo, en sus opciones (⚙); el capital
+    y el riesgo quedan para las siguientes.
+  - Fib y PHY: como en TradingView, el nivel 0 queda en el segundo punto y el 1 en el primero. Fib
+    es el retroceso (0.236, 0.382, 0.618, 0.786) y PHY las extensiones (1.272 y 1.618): para
+    proyectarlas más allá de un máximo se dibuja del máximo al mínimo. Niveles y colores, en
+    Indicadores.
+  - El punto se pega al máximo o al mínimo de la vela si cae cerca (con Ctrl no se pega; el texto
+    nunca).
+  - Clic en un dibujo lo selecciona: los extremos se arrastran y, tomándolo del trazo, se mueve
+    entero. Supr o ✕ lo borra; Esc suelta la herramienta. En el teléfono primero se toca para
+    seleccionarlo y después se arrastra (sin seleccionar, el dedo desplaza la gráfica).
+  - Opciones de cada dibujo (⚙ con el dibujo seleccionado, o doble clic sobre él): en qué
+    temporalidades se ve y, según la clase, color y grosor (líneas y rectángulo), precio a la
+    vista (línea horizontal), relleno (rectángulo), lo escrito y su tamaño (texto), etiquetas de
+    nivel y línea entre los dos puntos (Fibonacci), sombreado azul entre niveles (PHY) y extender
+    a la derecha (línea, rectángulo y Fibonacci). El siguiente dibujo de la misma clase nace con las últimas opciones usadas, salvo
+    las temporalidades. Un dibujo oculto en la temporalidad actual se reactiva desde una en la
+    que sí se vea.
+  - Se guardan por símbolo y por aparato.
+- Temporalidades: 1m a 1S.
+- **Indicadores**: longitudes, tipo y color de las medias, parámetros del Squeeze y del ADX.
+- Arrastrar a la izquierda trae más historia (techo: 5000 velas en memoria).
+- A la derecha de la última vela el eje y el cursor también dan la fecha: la que tendrá cada vela.
+  En cripto es exacta (una vela tras otra). En la bolsa se repite el horario de la última semana,
+  así se saltan noches y fines de semana; los festivos que vienen no se conocen, de modo que tras
+  uno las fechas se corren un día hasta que llegan las velas reales. Un dibujo puesto en el futuro
+  guarda esa misma hora.
+- Squeeze y ADX van sobrepuestos en el panel de abajo: el eje derecho es del ADX y el histograma
+  usa una escala propia sin eje (su valor sale en la leyenda).
+- El separador entre paneles y las escalas se arrastran. **R** (o el botón ↺) reinicia la vista:
+  escalas en automático, zoom por defecto, últimas velas y alto de paneles. Cambiar de par o de
+  temporalidad reinicia escalas y zoom solo.
+- Para un par que empieza por R, escribe seguido (`rune`) o haz clic en el campo.
+- Los ajustes se guardan en el navegador.
+
+## Archivos
+
+- `indicators.js`: cálculo, misma semántica que Pine Script.
+- `app.js`: datos (Binance al contado y futuros por REST + WebSocket; bolsa por la API propia),
+  gráfica, pestañas, lista, dibujo y ajustes.
+- `server/velas_api.py`: la API de la bolsa. Pruebas: `python3 -m unittest discover -s server`.
+- `deploy/`: unit de systemd, nginx y `deploy.sh`.
+- `manifest.webmanifest`, `sw.js`, `icons/`: para instalarla como app en el teléfono.
+- `instalar.html`: cómo instalarla en cada sistema; se llega desde Indicadores → Acerca de (dentro
+  de la app ya instalada el enlace no sale). `privacidad.html`: la política de privacidad.
+- `escritorio/`: la app de Linux y el guion del paquete de Microsoft Store (ver
+  [Escritorio](#escritorio-windows-mac-y-linux)).
+- `vendor/`: lightweight-charts 5.3.0 (Apache-2.0, de TradingView).
+- `test/`: `node --test test/indicators.test.cjs`. El Squeeze se compara contra numpy y el ADX
+  contra el paquete `technicalindicators`, sobre 1000 velas reales guardadas en `fixture.json`.
+- `test/ui/`: la interfaz, manejando un Chromium sin ventana (necesita `/usr/bin/chromium` y red;
+  no se publican). `node test/ui/escritorio.mjs` (mouse y teclado), `telefono.mjs` (táctil, 360x800
+  y 412x915, vertical y apaisado) , `posicion.mjs` (posición larga y corta con el dedo) e `instalable.mjs` (manifiesto, íconos, service worker y abrir sin
+  red; sirve la carpeta en localhost:8765) e `instalar.mjs` (la página de instalación). Con `VELAS_URL=https://velas.andino.trade/` prueban el
+  sitio publicado. `ver.mjs` deja capturas del teléfono en `~/.cache/velas-ui/shots/`.
+
+## Android (Play Store)
+
+- `android/`: la app de Play es una Trusted Web Activity: abre https://velas.andino.trade/ a
+  pantalla completa, así que cada `./deploy/deploy.sh` ya le llega sin subir otra versión. Paquete
+  `com.micapi.velas` (no se puede cambiar una vez subido), Android 7.0 o más nuevo. Se generó
+  con `android/generar.cjs` (`@bubblewrap/core`); no hace falta volver a generarla.
+- Versión nueva para Play (solo si cambia la cáscara Android: ícono, nombre, colores): subir
+  `versionCode` en `android/app/build.gradle` y
+  `cd android && JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./gradlew bundleRelease`; firmar
+  `app/build/outputs/bundle/release/app-release.aab` con `jarsigner` y la llave de subida, que
+  vive fuera del repo (alias `velas`). Queda en `dist/`.
+- `https://velas.andino.trade/.well-known/assetlinks.json` (`assetlinks.json`, lo sirve nginx) dice
+  qué apps y llaves pueden abrir el sitio como app (`trade.andino.velas` y la vieja `co.hipocondria.velas`): sin una huella que coincida con la firma del
+  APK, Android muestra la barra de la dirección arriba. Hoy tiene la llave de subida y la de
+  depuración de este PC (`./gradlew assembleDebug`, para instalar por adb). Falta la llave con que
+  Play firma la app (Play Console → Integridad de la app): agregarla antes de publicar.
+
+## Escritorio (Windows, Mac y Linux)
+
+En los tres es la misma Velas del sitio en una ventana propia, así que cada `./deploy/deploy.sh` les
+llega sin instalar otra versión. Qué se entrega en cada uno sale de una sola regla: que instale sin
+advertencias del sistema y sin pagar una cuenta de desarrollador.
+
+- **Linux**: `escritorio/` es una cáscara de [Tauri](https://tauri.app) 2 (Rust; usa el WebKitGTK
+  del sistema, por eso el .deb pesa 2 MB). Abre https://velas.andino.trade/ (la dirección va en
+  `escritorio/src/main.rs`, o en `VELAS_SITIO=https://…` al compilar: cambiarla es sacar otra
+  versión, y quien ya la tenía arranca sin lo guardado). Dentro de la ventana solo carga ese sitio,
+  y sin ningún permiso sobre el equipo; los enlaces a otros sitios y el correo se abren en el
+  navegador del sistema. F5 o Ctrl+R recargan; abrirla dos veces trae la ventana que ya está. Lo
+  guardado queda en `~/.local/share/com.micapi.velas`. Pide WebKitGTK 4.1 y un glibc de 2022 en
+  adelante: Debian 12, Ubuntu 22.04, Mint 21 o más nuevos (el .rpm se probó en Fedora 45 y openSUSE
+  Tumbleweed).
+  - Compilar: `./escritorio/construir.sh` (dentro de Docker, sobre Ubuntu 22.04; en este PC no
+    instala nada). Deja el .deb, el .rpm y el AppImage en `dist/escritorio/`.
+  - Publicar: `./deploy/subir-escritorio.sh` los sube a `/var/www/velas/descargas/` con su
+    `SHA256SUMS`; de ahí los ofrece `instalar.html`.
+  - Versión nueva (solo si cambia la cáscara): subir `version` en `escritorio/Cargo.toml` y
+    `escritorio/tauri.conf.json`, y los nombres de archivo en `instalar.html` (`test/ui/instalar.mjs`
+    falla si la página y lo compilado no coinciden).
+- **Mac**: no hay paquete. Safari → Archivo → "Agregar al Dock" (macOS 14 o más nuevo), o el botón de
+  instalar de Chrome, Edge o Brave. Un .dmg que abra sin advertencia exige la cuenta de Apple
+  Developer (US$99 al año) para firmarlo y notarizarlo; sin firmar, macOS lo bloquea.
+- **Windows**: Microsoft Store, que firma el paquete (un .exe propio sin firmar muestra la advertencia
+  azul de SmartScreen). El producto es «Velas», del editor MiCapi S.A.S., con Store ID
+  `9N6BXXMV1015`: su ficha es https://apps.microsoft.com/detail/9N6BXXMV1015 y se administra en
+  https://partner.microsoft.com/dashboard/products/9N6BXXMV1015/overview. El paquete solo aloja el
+  sitio dentro de Edge, así que cada `./deploy/deploy.sh` le llega sin otro envío. El primer envío
+  (versión 1.0.1: gratis, todos los países, ficha en español) entró a certificación el 2026-12-02 y
+  se publica solo al aprobarse; cuando la ficha responda, pegar su dirección en `TIENDAS` de
+  `instalar.html` (igual con la de Google Play). Mientras tanto, y para quien no use la Store, el
+  botón de instalar de Edge, Chrome o Brave.
+  - Paquete: `./escritorio/paquete-windows.sh <versión>` lo pide al servicio de
+    https://www.pwabuilder.com con la identidad del producto y lo deja en
+    `dist/tienda-windows/paquete/`, junto a la ficha (`ficha.txt`) y las capturas. Solo hace falta
+    otro si cambia el nombre, el ícono o la dirección que abre.
+
+## Bolsa: qué se está viendo
+
+- Fuente: el endpoint de gráficas de Yahoo Finance (no oficial: puede cambiar o limitar sin aviso).
+  Yahoo no acepta llamadas directas del navegador, por eso pasa por `server/velas_api.py` en pulsar,
+  que además las traduce a la forma de las velas de Binance.
+- No hay stream: con el mercado abierto la app vuelve a pedir la cola cada 5 s (el servidor consulta
+  a Yahoo como mucho cada 3 s por símbolo); cerrado, cada minuto, y el estado dice "mercado cerrado".
+  Si el último negocio tiene más de 3 minutos dice "dato de hace N min" (pasa en futuros y divisas,
+  que Yahoo entrega con retraso, y en acciones poco líquidas). Los futuros de CME, COMEX y NYMEX
+  (`spx`, `gold`, `usoil`…) usan el horario de Globex: abiertos del domingo 18:00 al viernes 17:00 de
+  Nueva York, con pausa diaria de 17 a 18 (los festivos no los conoce).
+- Historia: 1m, 7 días; 5m y 15m, 60 días; 1h y 4h, 2 años; 1D, 20 años; 1S, 40 años. Sin pre ni
+  post mercado. Las velas de 4h son 9:30–13:30 y 13:30–16:00 (hora de Nueva York), como en TradingView.
+- Alias: `spx`/`es`/`spx500usd` → S&P 500 en futuros (E-mini `ES=F`: abre el domingo 18:00 ET y corre
+  de noche); `gspc` → el índice de contado (solo 9:30–16:00). `ndx`, `dji`, `rut`, `vix`, `dxy`, `gold`, `silver`, `usoil`,
+  `ukoil`, `natgas`, `copper`, `usdcop`, `eurusd`… (tabla `ALIASES` del servidor). Cualquier otro
+  símbolo va tal cual lo conoce Yahoo (`BRK-B`, `ECOPETROL.CL`, `^IXIC`, `GC=F`).
+- Perpetuos de Binance (`aapl.p`, `xau.p`): siguen ahí; operan 24/7 con stream, pero su historia
+  empieza en 2026 y su precio se aparta ~0,15 % del de la bolsa.
+- No están: series económicas (M2SL) ni razones entre símbolos (BTCUSDT/VIX).
+
+## Servidor (pulsar)
+
+- Estáticos en `/var/www/velas`; API en `/opt/velas/velas_api.py`, servicio `velas-api` (systemd,
+  usuario efímero, 127.0.0.1:8099, techo de 128 MB, no escribe en disco). Solo biblioteca estándar.
+- nginx: el sitio `/etc/nginx/sites-available/velas.andino.trade` (HTTPS con certbot) y
+  `/etc/nginx/conf.d/limit_req_velas.conf` (5 consultas/s por IP). Copias en `deploy/`.
+- La dirección vieja, https://hipocondria.co/velas/ (snippet `/etc/nginx/snippets/velas.conf`,
+  incluido con una línea en el sitio `hipocondria.co`), sirve los mismos archivos; `app.js` la manda a
+  velas.andino.trade y se lleva lo guardado en el aparato. Se puede retirar cuando nadie la use.
+- Publicar cambios: `./deploy/deploy.sh` (corre las pruebas, sube estáticos y reinicia la API solo si
+  cambió). Los instaladores de Linux van aparte, con `./deploy/subir-escritorio.sh`, a
+  `/var/www/velas/descargas/` (deploy.sh no los toca). Logs: `ssh pulsar journalctl -u velas-api -n 30`.
+- Retirar: `systemctl disable --now velas-api`; borrar `/etc/systemd/system/velas-api.service`,
+  `/opt/velas`, `/var/www/velas`, los archivos de nginx (sitio, symlink, snippet y límite), el
+  certificado (`certbot delete --cert-name velas.andino.trade`) y la línea `include snippets/velas.conf;`
+  de `/etc/nginx/sites-available/hipocondria.co`; `nginx -t && systemctl reload nginx`.
+- DNS: un registro A `velas` (andino.trade) hacia el servidor.
+- Desde 2026-12-01 el mismo sitio responde también en https://velas.micapi.com y
+  https://awakesoft.tech (y www), sin redirigir: sitio `/etc/nginx/sites-available/velas.micapi.com`
+  (copia en `deploy/nginx-velas.micapi.com.conf`), con un solo certificado (`--cert-name
+  velas.micapi.com`). DNS: A `velas` (micapi.com), A `@` y CNAME `www` (awakesoft.tech).
+  La app de Play (versión 2) abre velas.andino.trade: no redirigir ese host mientras no salga otra
+  versión.
+
+## Notas de cálculo
+
+- El Squeeze reproduce el script publicado de LazyBear, que calcula las Bollinger con el
+  multiplicador de Keltner. Se puede apagar en Indicadores.
+- ADX: por defecto el de TradingView (Wilder). La variante "ADX and DI" promedia el DX con media simple.
+- Se cargan 1000 velas. Al comienzo de esa historia los valores aún no convergen (EMA 55 y ADX
+  desde la vela ~115, EMA 200 desde la ~530); en las velas recientes dan lo mismo que calculando
+  sobre 5000 (EMA 200 dentro de 0,002 %, el resto idéntico). Cargar más historia lo corrige atrás.
+
+## Licencia
+
+Velas se publica bajo la [PolyForm Noncommercial License 1.0.0](LICENSE): se puede usar, estudiar,
+cambiar y compartir gratis para fines no comerciales (uso personal, aprendizaje, investigación,
+organizaciones sin ánimo de lucro, instituciones educativas). No es una licencia de software libre
+aprobada por la OSI: no permite el uso comercial.
+
+**Uso comercial** (publicarla o integrarla en un producto o servicio con publicidad, cobro o fines de
+lucro, revenderla, ofrecerla a clientes) requiere una licencia comercial del titular. Para
+pedirla, abre un issue en este repositorio.
+
+Incluye [Lightweight Charts](https://github.com/tradingview/lightweight-charts) de TradingView, Inc.
+(Apache-2.0, `vendor/LICENSE-lightweight-charts`), que conserva su propia licencia y su enlace de
+atribución visible en la gráfica.
+
+## Aportes
+
+Solo se aceptan aportes bajo los términos de [CONTRIBUTING.md](CONTRIBUTING.md): quien aporta conserva
+su autoría y le da al titular el derecho de distribuir el aporte también bajo licencias comerciales.

@@ -1,0 +1,25 @@
+[package]
+name = "velas"
+version = "1.0.0"
+description = "Gráficas de velas: cripto, acciones, índices, materias primas y divisas"
+authors = ["MiCapi S.A.S."]
+license = "PolyForm-Noncommercial-1.0.0"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+
+# El ejecutable pesa lo que pesa la cáscara: tamaño antes que velocidad de compilación.
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

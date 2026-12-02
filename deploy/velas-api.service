@@ -1,0 +1,26 @@
+[Unit]
+Description=Velas — velas de la bolsa para la app de gráficas (detrás de nginx, /velas/api/)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/velas/velas_api.py --host 127.0.0.1 --port 8099
+Restart=on-failure
+RestartSec=3
+Environment=PYTHONUNBUFFERED=1
+# pulsar es servidor de correo en producción: usuario efímero sin privilegios, techo de memoria y
+# sistema de archivos de solo lectura. No guarda nada en disco (las series viven en memoria).
+DynamicUser=yes
+MemoryMax=128M
+CPUQuota=50%
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
