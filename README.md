@@ -193,7 +193,9 @@ sitio dentro de Edge, así que cada `./deploy/deploy.sh` le llega sin otro enví
 se publica solo al aprobarse. Cuando la ficha responda (igual con la de Google Play),
 `./deploy/tiendas.sh` pone su dirección en `TIENDAS` de `landing/landing.js` y de `instalar.html`:
 mientras está vacía, las páginas dicen «en revisión»; con ella, muestran el botón de la tienda.
-Después van las pruebas y `./deploy/deploy.sh && ./deploy/landing.sh`.
+Después van las pruebas y `./deploy/deploy.sh && ./deploy/landing.sh`. `./deploy/tiendas-auto.sh
+instalar` deja un temporizador de systemd (de usuario) que hace todo eso solo, cada hora, hasta que
+las dos tiendas queden encendidas.
 
 - Paquete: `./escritorio/paquete-windows.sh <versión>` lo pide al servicio de
   https://www.pwabuilder.com con la identidad del producto y lo deja en
