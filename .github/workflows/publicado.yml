@@ -1,0 +1,118 @@
+# Prueba los instaladores tal como le llegan a quien los baja de https://velas.micapi.com: los
+# descarga, compara su suma con SHA256SUMS, les pone la marca que deja un navegador (cuarentena en
+# Mac, «Mark of the Web» en Windows) y los abre, para ver qué aviso muestra el sistema. La captura
+# de cada uno queda como artefacto: es la evidencia de lo que explica la landing.
+#
+# Se lanza a mano (Actions → Publicado → Run workflow) o al subir una rama ci/… que toque este archivo.
+name: Publicado
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ci/**']
+    paths: ['.github/workflows/publicado.yml']
+
+permissions:
+  contents: read
+
+env:
+  DESCARGAS: https://velas.micapi.com/descargas
+
+jobs:
+  mac:
+    name: Mac (.dmg con cuarentena)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - name: Bajar y comparar la suma
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -O "$DESCARGAS/SHA256SUMS"
+          archivo=$(awk '/\.dmg$/ { print $2 }' SHA256SUMS)
+          curl -fsSL -O "$DESCARGAS/$archivo"
+          grep "$archivo" SHA256SUMS | shasum -a 256 -c -
+          echo "archivo=$archivo" >> "$GITHUB_ENV"
+          sw_vers
+      - name: Abrir como recién bajada con Safari
+        run: |
+          cd "$RUNNER_TEMP"
+          mkdir -p capturas montaje
+          marca="0083;$(printf '%x' "$(date +%s)");Safari;$(uuidgen)"
+          xattr -w com.apple.quarantine "$marca" "$archivo"
+          hdiutil attach "$archivo" -nobrowse -readonly -mountpoint montaje
+          cp -R montaje/Velas.app .
+          hdiutil detach montaje
+          xattr -r -w com.apple.quarantine "$marca" Velas.app
+          echo "--- firma"; codesign -dv Velas.app 2>&1 | grep -E 'Identifier|Signature|TeamIdentifier' || true
+          codesign --verify --deep --strict Velas.app && echo "firma íntegra"
+          echo "--- Gatekeeper"; spctl --assess --type execute -vv Velas.app 2>&1 || true
+          open Velas.app || true
+          sleep 12
+          screencapture -x capturas/mac-aviso.png || echo 'sin captura'
+          if pgrep -f 'Velas.app/Contents/MacOS' >/dev/null; then echo 'RESULTADO: se abrió sin pedir permiso'; else echo 'RESULTADO: macOS la detuvo (ver capturas/mac-aviso.png)'; fi
+          # Lo que hace «Abrir igualmente» en Ajustes: quitar la cuarentena. Con eso debe abrir.
+          osascript -e 'tell application "System Events" to key code 53' 2>/dev/null || true
+          pkill -f CoreServicesUIAgent 2>/dev/null || true
+          xattr -r -d com.apple.quarantine Velas.app
+          open Velas.app
+          titulo=''
+          for i in $(seq 1 30); do
+            sleep 2
+            titulo=$(osascript -e 'tell application "System Events" to get title of first window of (first process whose bundle identifier is "com.micapi.velas")' 2>/dev/null || true)
+            case "$titulo" in *'· Velas'*) break ;; esac
+          done
+          echo "título tras permitirla: $titulo"
+          screencapture -x capturas/mac-abierta.png || true
+          pkill -f 'Velas.app/Contents/MacOS' || true
+          case "$titulo" in *'· Velas'*) ;; *) echo 'no abrió después de permitirla'; exit 1 ;; esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: publicado-mac
+          path: ${{ runner.temp }}/capturas/
+          if-no-files-found: warn
+          retention-days: 30
+
+  windows:
+    name: Windows (.exe con marca de internet)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Bajar, comparar la suma y abrir como recién bajado
+        shell: pwsh
+        working-directory: ${{ runner.temp }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest "$env:DESCARGAS/SHA256SUMS" -OutFile SHA256SUMS
+          $linea = Get-Content SHA256SUMS | Where-Object { $_ -match '-setup\.exe$' }
+          $suma, $archivo = $linea -split '\s+'
+          Invoke-WebRequest "$env:DESCARGAS/$archivo" -OutFile $archivo
+          $real = (Get-FileHash $archivo -Algorithm SHA256).Hash.ToLower()
+          if ($real -ne $suma) { throw "la suma no coincide: $real" }
+          "suma ok: $archivo"
+          "firma: $((Get-AuthenticodeSignature $archivo).Status)"
+          (Get-CimInstance Win32_OperatingSystem).Caption
+          "SmartScreen: $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer' -Name SmartScreenEnabled -ErrorAction SilentlyContinue).SmartScreenEnabled)"
+          Set-Content -Path $archivo -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nHostUrl=$env:DESCARGAS/$archivo"
+          New-Item -ItemType Directory -Force capturas | Out-Null
+          function Capturar($nombre) {
+            try {
+              Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+              $r = [System.Windows.Forms.SystemInformation]::VirtualScreen
+              $bmp = New-Object System.Drawing.Bitmap $r.Width, $r.Height
+              [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($r.Left, $r.Top, 0, 0, $bmp.Size)
+              $bmp.Save((Join-Path (Get-Location) "capturas/$nombre.png"))
+            } catch { "sin captura: $_" }
+          }
+          # Doble clic, como en el Explorador: si SmartScreen está activo, aquí sale su aviso.
+          Start-Process explorer.exe -ArgumentList (Resolve-Path $archivo).Path
+          Start-Sleep -Seconds 15
+          Capturar 'windows-al-abrir'
+          "ventanas: $((Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { $_.ProcessName + '=' + $_.MainWindowTitle }) -join ' | ')"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: publicado-windows
+          path: ${{ runner.temp }}/capturas/
+          if-no-files-found: warn
+          retention-days: 30

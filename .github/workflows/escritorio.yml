@@ -14,6 +14,7 @@ on:
   push:
     tags: ['escritorio-v*']
     branches: ['ci/**']
+    paths: ['escritorio/**']   # en una rama ci/… solo si cambió la cáscara; las etiquetas compilan siempre
 
 permissions:
   contents: read
