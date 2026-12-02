@@ -41,8 +41,11 @@ if ! ssh pulsar "cmp -s - $CONF" < deploy/nginx-velas.micapi.com.conf; then
     fi"
 fi
 
-curl -fsS -m 20 "$SITIO/" | grep -q '<title>Velas: gráficas de velas gratis' \
-  || { echo "se subió, pero $SITIO/ no responde con la landing"; exit 1; }
-curl -fsS -m 20 https://awakesoft.tech/ | grep -q '<title>Velas</title>' \
-  || { echo "ojo: https://awakesoft.tech/ dejó de servir la app; el sitio anterior está en $CONF.anterior"; exit 1; }
+# (a una variable y no por tubería: grep -q corta la lectura y curl se queja)
+pagina=$(curl -fsS -m 20 "$SITIO/") || pagina=
+case "$pagina" in *'<title>Velas: gráficas de velas gratis'*) ;;
+  *) echo "se subió, pero $SITIO/ no responde con la landing"; exit 1 ;; esac
+pagina=$(curl -fsS -m 20 https://awakesoft.tech/) || pagina=
+case "$pagina" in *'<title>Velas</title>'*) ;;
+  *) echo "ojo: https://awakesoft.tech/ dejó de servir la app; el sitio anterior está en $CONF.anterior"; exit 1 ;; esac
 echo "publicado: $SITIO/"
