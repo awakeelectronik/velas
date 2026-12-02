@@ -13,6 +13,8 @@ RUN="${1:-$(gh run list --repo "$REPO" --workflow Escritorio --status success --
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 gh run download "$RUN" --repo "$REPO" --dir "$TMP"
+ls "$TMP"/velas-Windows/salida/*-setup.exe >/dev/null 2>&1 || { echo "la corrida $RUN no trae el instalador de Windows"; exit 1; }
+ls "$TMP"/velas-Mac/salida/*.dmg >/dev/null 2>&1 || { echo "la corrida $RUN no trae el instalador de Mac"; exit 1; }
 mkdir -p dist/escritorio/capturas
 cp "$TMP"/velas-Windows/salida/*-setup.exe "$TMP"/velas-Mac/salida/*.dmg dist/escritorio/
 cp "$TMP"/velas-*/capturas/*.png dist/escritorio/capturas/ 2>/dev/null || true
