@@ -11,12 +11,13 @@ para uso personal y sin fines de lucro; el uso comercial requiere licencia (ver 
 
     ./velas                # PC: ventana propia dentro de Brave, desde estos archivos
     https://velas.andino.trade/   # teléfono y web: la misma app, publicada en pulsar
+    https://velas.micapi.com/     # la página del producto: qué es y dónde se descarga
 
 En Android: abrir la dirección en Brave o Chrome → menú ⋮ → "Agregar a pantalla principal" /
 "Instalar app". En iPhone: Safari → Compartir → "Agregar a inicio". Queda como app a pantalla
-completa. En el PC (Windows, Mac o Linux) también se instala: los pasos de cada sistema están en
-https://velas.andino.trade/instalar.html (ver [Escritorio](#escritorio-windows-mac-y-linux)). La lista, las pestañas y los ajustes se guardan por aparato (no se sincronizan entre PC
-y teléfono).
+completa. En el PC (Windows, Mac o Linux) también se instala: los instaladores y los pasos de cada
+sistema están en https://velas.micapi.com/ (ver [Escritorio](#escritorio-windows-mac-y-linux)). La
+lista, las pestañas y los ajustes se guardan por aparato (no se sincronizan entre PC y teléfono).
 
 En el teléfono: un dedo desplaza la gráfica, dos la amplían y el dedo quieto saca el cursor con
 precio y fecha. El gesto o botón de atrás cierra lo que esté abierto (menú, herramienta armada,
@@ -109,8 +110,13 @@ en dos columnas. Instalada, abre también sin red (la app; las velas necesitan c
 - `manifest.webmanifest`, `sw.js`, `icons/`: para instalarla como app en el teléfono.
 - `instalar.html`: cómo instalarla en cada sistema; se llega desde Indicadores → Acerca de (dentro
   de la app ya instalada el enlace no sale). `privacidad.html`: la política de privacidad.
-- `escritorio/`: la app de Linux y el guion del paquete de Microsoft Store (ver
+- `escritorio/`: la app de Linux, Windows y Mac, y el guion del paquete de Microsoft Store (ver
   [Escritorio](#escritorio-windows-mac-y-linux)).
+- `landing/`: la página del producto, la que se promociona (https://velas.micapi.com/): qué trae,
+  descargas de cada sistema y enlace al código. Sin build ni nada de otros sitios; `landing.js`
+  pone primero el sistema de quien mira y enciende los botones de las tiendas cuando haya ficha
+  (`TIENDAS`). `sw.js` solo da de baja el service worker que dejó la app cuando vivió en esa
+  dirección.
 - `vendor/`: lightweight-charts 5.3.0 (Apache-2.0, de TradingView).
 - `test/`: `node --test test/indicators.test.cjs`. El Squeeze se compara contra numpy y el ADX
   contra el paquete `technicalindicators`, sobre 1000 velas reales guardadas en `fixture.json`.
@@ -118,7 +124,8 @@ en dos columnas. Instalada, abre también sin red (la app; las velas necesitan c
   no se publican). `node test/ui/escritorio.mjs` (mouse y teclado), `telefono.mjs` (táctil, 360x800
   y 412x915, vertical y apaisado) , `posicion.mjs` (posición larga y corta con el dedo) e `instalable.mjs` (manifiesto, íconos, service worker y abrir sin
   red; sirve la carpeta en localhost:8765) e `instalar.mjs` (la página de instalación). Con `VELAS_URL=https://velas.andino.trade/` prueban el
-  sitio publicado. `ver.mjs` deja capturas del teléfono en `~/.cache/velas-ui/shots/`.
+  sitio publicado. `landing.mjs` prueba la landing (con `VELAS_LANDING_URL=https://velas.micapi.com/`,
+  la publicada). `ver.mjs` deja capturas del teléfono en `~/.cache/velas-ui/shots/`.
 
 ## Android (Play Store)
 
@@ -132,7 +139,7 @@ en dos columnas. Instalada, abre también sin red (la app; las velas necesitan c
   `app/build/outputs/bundle/release/app-release.aab` con `jarsigner` y la llave de subida, que
   vive fuera del repo (alias `velas`). Queda en `dist/`.
 - `https://velas.andino.trade/.well-known/assetlinks.json` (`assetlinks.json`, lo sirve nginx) dice
-  qué apps y llaves pueden abrir el sitio como app (`trade.andino.velas` y la vieja `co.hipocondria.velas`): sin una huella que coincida con la firma del
+  qué apps y llaves pueden abrir el sitio como app (`com.micapi.velas` y la vieja `co.hipocondria.velas`): sin una huella que coincida con la firma del
   APK, Android muestra la barra de la dirección arriba. Hoy tiene la llave de subida y la de
   depuración de este PC (`./gradlew assembleDebug`, para instalar por adb). Falta la llave con que
   Play firma la app (Play Console → Integridad de la app): agregarla antes de publicar.
@@ -140,41 +147,55 @@ en dos columnas. Instalada, abre también sin red (la app; las velas necesitan c
 ## Escritorio (Windows, Mac y Linux)
 
 En los tres es la misma Velas del sitio en una ventana propia, así que cada `./deploy/deploy.sh` les
-llega sin instalar otra versión. Qué se entrega en cada uno sale de una sola regla: que instale sin
-advertencias del sistema y sin pagar una cuenta de desarrollador.
+llega sin instalar otra versión. `escritorio/` es una cáscara de [Tauri](https://tauri.app) 2 (Rust;
+usa el navegador que ya trae cada sistema, por eso los instaladores pesan entre 1 y 3 MB). Abre
+https://velas.andino.trade/ (la dirección va en `escritorio/src/main.rs`, o en
+`VELAS_SITIO=https://…` al compilar: cambiarla es sacar otra versión, y quien ya la tenía arranca
+sin lo guardado). Dentro de la ventana solo carga ese sitio, y sin ningún permiso sobre el equipo;
+los enlaces a otros sitios y el correo se abren en el navegador del sistema. F5 o Ctrl+R (Cmd+R)
+recargan; abrirla dos veces trae la ventana que ya está.
 
-- **Linux**: `escritorio/` es una cáscara de [Tauri](https://tauri.app) 2 (Rust; usa el WebKitGTK
-  del sistema, por eso el .deb pesa 2 MB). Abre https://velas.andino.trade/ (la dirección va en
-  `escritorio/src/main.rs`, o en `VELAS_SITIO=https://…` al compilar: cambiarla es sacar otra
-  versión, y quien ya la tenía arranca sin lo guardado). Dentro de la ventana solo carga ese sitio,
-  y sin ningún permiso sobre el equipo; los enlaces a otros sitios y el correo se abren en el
-  navegador del sistema. F5 o Ctrl+R recargan; abrirla dos veces trae la ventana que ya está. Lo
-  guardado queda en `~/.local/share/com.micapi.velas`. Pide WebKitGTK 4.1 y un glibc de 2022 en
-  adelante: Debian 12, Ubuntu 22.04, Mint 21 o más nuevos (el .rpm se probó en Fedora 45 y openSUSE
-  Tumbleweed).
+Los instaladores se ofrecen en la landing (https://velas.micapi.com/) y en `instalar.html`:
+
+- **Linux**: .deb, .rpm y AppImage. Pide WebKitGTK 4.1 y un glibc de 2022 en adelante: Debian 12,
+  Ubuntu 22.04, Mint 21 o más nuevos (el .rpm se probó en Fedora 45 y openSUSE Tumbleweed). Lo
+  guardado queda en `~/.local/share/com.micapi.velas`.
   - Compilar: `./escritorio/construir.sh` (dentro de Docker, sobre Ubuntu 22.04; en este PC no
-    instala nada). Deja el .deb, el .rpm y el AppImage en `dist/escritorio/`.
-  - Publicar: `./deploy/subir-escritorio.sh` los sube a `/var/www/velas/descargas/` con su
-    `SHA256SUMS`; de ahí los ofrece `instalar.html`.
-  - Versión nueva (solo si cambia la cáscara): subir `version` en `escritorio/Cargo.toml` y
-    `escritorio/tauri.conf.json`, y los nombres de archivo en `instalar.html` (`test/ui/instalar.mjs`
-    falla si la página y lo compilado no coinciden).
-- **Mac**: no hay paquete. Safari → Archivo → "Agregar al Dock" (macOS 14 o más nuevo), o el botón de
-  instalar de Chrome, Edge o Brave. Un .dmg que abra sin advertencia exige la cuenta de Apple
-  Developer (US$99 al año) para firmarlo y notarizarlo; sin firmar, macOS lo bloquea.
-- **Windows**: Microsoft Store, que firma el paquete (un .exe propio sin firmar muestra la advertencia
-  azul de SmartScreen). El producto es «Velas», del editor MiCapi S.A.S., con Store ID
-  `9N6BXXMV1015`: su ficha es https://apps.microsoft.com/detail/9N6BXXMV1015 y se administra en
-  https://partner.microsoft.com/dashboard/products/9N6BXXMV1015/overview. El paquete solo aloja el
-  sitio dentro de Edge, así que cada `./deploy/deploy.sh` le llega sin otro envío. El primer envío
-  (versión 1.0.1: gratis, todos los países, ficha en español) entró a certificación el 2026-12-02 y
-  se publica solo al aprobarse; cuando la ficha responda, pegar su dirección en `TIENDAS` de
-  `instalar.html` (igual con la de Google Play). Mientras tanto, y para quien no use la Store, el
-  botón de instalar de Edge, Chrome o Brave.
-  - Paquete: `./escritorio/paquete-windows.sh <versión>` lo pide al servicio de
-    https://www.pwabuilder.com con la identidad del producto y lo deja en
-    `dist/tienda-windows/paquete/`, junto a la ficha (`ficha.txt`) y las capturas. Solo hace falta
-    otro si cambia el nombre, el ícono o la dirección que abre.
+    instala nada). Los deja en `dist/escritorio/`.
+- **Windows**: `Velas_…_x64-setup.exe` (NSIS; instala por usuario, sin administrador; usa WebView2,
+  que Windows 10 y 11 ya traen). No lleva firma de pago, así que SmartScreen muestra «Windows
+  protegió su PC» → «Más información» → «Ejecutar de todas formas». El camino sin aviso es
+  Microsoft Store (abajo).
+- **Mac**: `Velas_…_universal.dmg` (Apple Silicon e Intel), con firma local (ad hoc). Sin la cuenta
+  de Apple Developer (US$99 al año) no se puede firmar ni notarizar, ni publicar en la Mac App
+  Store: la primera vez hay que abrirla desde Ajustes del Sistema → Privacidad y seguridad → «Abrir
+  igualmente». Sin descargar nada: Safari → Archivo → "Agregar al Dock" (macOS 14 o más nuevo).
+  - Compilar Windows y Mac: los compila GitHub (`.github/workflows/escritorio.yml`), que además
+    instala cada uno, lo abre y espera a que la ventana muestre el sitio. Se lanza en Actions →
+    Escritorio → Run workflow, o subiendo una etiqueta `escritorio-v*` o una rama `ci/…`.
+    `./escritorio/traer-windows-mac.sh` baja los dos instaladores (y una captura de cada prueba)
+    a `dist/escritorio/`.
+- Publicar: `./deploy/subir-escritorio.sh` sube lo que haya en `dist/escritorio/` a
+  `/var/www/velas/descargas/`, con su `SHA256SUMS`.
+- Versión nueva (solo si cambia la cáscara; no trae actualizador, así que quien la tenga debe
+  instalar la nueva): subir `version` en `escritorio/Cargo.toml` y `escritorio/tauri.conf.json`, y
+  en `landing/index.html` (nombres de archivo, «Versión …» de la portada y `softwareVersion`) e
+  `instalar.html` (nombres de archivo). `test/ui/landing.mjs` e `instalar.mjs` fallan si las páginas
+  y lo compilado no coinciden.
+
+**Microsoft Store**: la Store firma el paquete, así que instala sin avisos. El producto es «Velas»,
+del editor MiCapi S.A.S., con Store ID `9N6BXXMV1015`: su ficha es
+https://apps.microsoft.com/detail/9N6BXXMV1015 y se administra en
+https://partner.microsoft.com/dashboard/products/9N6BXXMV1015/overview. El paquete solo aloja el
+sitio dentro de Edge, así que cada `./deploy/deploy.sh` le llega sin otro envío. El primer envío
+(versión 1.0.1: gratis, todos los países, ficha en español) entró a certificación el 2026-12-02 y
+se publica solo al aprobarse; cuando la ficha responda, pegar su dirección en `TIENDAS` de
+`landing/landing.js` y de `instalar.html` (igual con la de Google Play).
+
+- Paquete: `./escritorio/paquete-windows.sh <versión>` lo pide al servicio de
+  https://www.pwabuilder.com con la identidad del producto y lo deja en
+  `dist/tienda-windows/paquete/`, junto a la ficha (`ficha.txt`) y las capturas. Solo hace falta
+  otro si cambia el nombre, el ícono o la dirección que abre.
 
 ## Bolsa: qué se está viendo
 
@@ -207,19 +228,25 @@ advertencias del sistema y sin pagar una cuenta de desarrollador.
   incluido con una línea en el sitio `hipocondria.co`), sirve los mismos archivos; `app.js` la manda a
   velas.andino.trade y se lleva lo guardado en el aparato. Se puede retirar cuando nadie la use.
 - Publicar cambios: `./deploy/deploy.sh` (corre las pruebas, sube estáticos y reinicia la API solo si
-  cambió). Los instaladores de Linux van aparte, con `./deploy/subir-escritorio.sh`, a
-  `/var/www/velas/descargas/` (deploy.sh no los toca). Logs: `ssh pulsar journalctl -u velas-api -n 30`.
+  cambió). Los instaladores van aparte, con `./deploy/subir-escritorio.sh`, a
+  `/var/www/velas/descargas/` (deploy.sh no los toca), y la landing, con `./deploy/landing.sh`. Logs: `ssh pulsar journalctl -u velas-api -n 30`.
 - Retirar: `systemctl disable --now velas-api`; borrar `/etc/systemd/system/velas-api.service`,
   `/opt/velas`, `/var/www/velas`, los archivos de nginx (sitio, symlink, snippet y límite), el
   certificado (`certbot delete --cert-name velas.andino.trade`) y la línea `include snippets/velas.conf;`
-  de `/etc/nginx/sites-available/hipocondria.co`; `nginx -t && systemctl reload nginx`.
+  de `/etc/nginx/sites-available/hipocondria.co`; `nginx -t && systemctl reload nginx`. La landing
+  es aparte: `/var/www/velas-landing` y el sitio `velas.micapi.com` (con su symlink y su
+  certificado, `certbot delete --cert-name velas.micapi.com`).
 - DNS: un registro A `velas` (andino.trade) hacia el servidor.
-- Desde 2026-12-01 el mismo sitio responde también en https://velas.micapi.com y
-  https://awakesoft.tech (y www), sin redirigir: sitio `/etc/nginx/sites-available/velas.micapi.com`
-  (copia en `deploy/nginx-velas.micapi.com.conf`), con un solo certificado (`--cert-name
+- La landing vive en https://velas.micapi.com (estáticos en `/var/www/velas-landing`) y se publica
+  con `./deploy/landing.sh`, que además instala el sitio de nginx si cambió
+  (`deploy/nginx-velas.micapi.com.conf` → `/etc/nginx/sites-available/velas.micapi.com`; prueba con
+  `nginx -t` antes de recargar y, si falla, deja el anterior). Sus descargas son las mismas de
+  `/var/www/velas/descargas/`. Es la única dirección que se deja indexar: la app lleva `noindex`.
+- https://awakesoft.tech (y www) sirve la app, igual que velas.andino.trade y sin redirigir, desde
+  ese mismo archivo de nginx. Los tres nombres comparten un certificado (`--cert-name
   velas.micapi.com`). DNS: A `velas` (micapi.com), A `@` y CNAME `www` (awakesoft.tech).
-  La app de Play (versión 2) abre velas.andino.trade: no redirigir ese host mientras no salga otra
-  versión.
+- La app de Play, la de Microsoft Store y las de escritorio abren velas.andino.trade: no redirigir
+  ese host ni mover la app de su raíz.
 
 ## Notas de cálculo
 

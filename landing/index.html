@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Velas: gráficas de velas gratis para cripto, acciones y divisas</title>
+<meta name="description" content="Velas es una app gratuita de gráficas de velas: cripto en vivo, acciones, índices y divisas. Sin cuenta ni anuncios. Para Windows, Mac, Linux, Android y web.">
+<meta name="theme-color" content="#0d1117">
+<link rel="canonical" href="https://velas.micapi.com/">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Velas">
+<meta property="og:locale" content="es_419">
+<meta property="og:url" content="https://velas.micapi.com/">
+<meta property="og:title" content="Velas: gráficas de velas gratis, sin cuenta y sin anuncios">
+<meta property="og:description" content="Cripto en vivo, acciones, índices, materias primas y divisas. Para Windows, Mac, Linux, Android y la web.">
+<meta property="og:image" content="https://velas.micapi.com/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Velas mostrando la gráfica de Bitcoin con medias móviles, Squeeze Momentum y ADX">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Velas",
+  "description": "Gráficas de velas para cripto, acciones, índices, materias primas y divisas, con medias móviles, Squeeze Momentum, ADX y herramientas de dibujo. Sin cuenta y sin anuncios.",
+  "url": "https://velas.micapi.com/",
+  "image": "https://velas.micapi.com/img/og.png",
+  "screenshot": "https://velas.micapi.com/img/escritorio-btc.png",
+  "applicationCategory": "FinanceApplication",
+  "operatingSystem": "Windows, macOS, Linux, Android, Web",
+  "softwareVersion": "1.0.0",
+  "inLanguage": "es",
+  "isAccessibleForFree": true,
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "publisher": { "@type": "Organization", "name": "MiCapi S.A.S.", "url": "https://micapi.com" }
+}
+</script>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0d1117; --panel: #111720; --panel2: #141a23; --line: #222a36; --line2: #2f3a4a;
+    --txt: #d7dde5; --hi: #ffffff; --mut: #8b949e;
+    --blue: #4aa3ff; --up: #26a69a; --down: #ef5350; --amber: #f0b429; --violet: #d05cf5;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--txt); font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow-x: hidden; }
+  img { max-width: 100%; height: auto; display: block; }
+  a { color: var(--blue); }
+  a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; border-radius: 4px; }
+  h1, h2, h3 { color: var(--hi); line-height: 1.15; margin: 0; letter-spacing: -0.02em; }
+  h2 { font-size: clamp(28px, 4.2vw, 40px); }
+  h3 { font-size: 19px; letter-spacing: -0.01em; }
+  p { margin: 0; }
+  .wrap { width: min(1120px, 100% - 40px); margin: 0 auto; }
+  .mut { color: var(--mut); }
+  .kicker { font-size: 13px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--up); margin-bottom: 12px; }
+  .lead { font-size: 19px; color: #b6c0cc; max-width: 62ch; }
+  section { padding: 76px 0; }
+  section + section { border-top: 1px solid var(--line); }
+  .skip { position: absolute; left: -999px; top: 8px; background: var(--blue); color: #0d1117; padding: 8px 14px; border-radius: 8px; font-weight: 600; z-index: 20; }
+  .skip:focus { left: 12px; }
+
+  /* Botones */
+  .btn { display: inline-flex; align-items: center; gap: 10px; font: inherit; font-weight: 650; text-decoration: none; border-radius: 10px; padding: 12px 20px; border: 1px solid transparent; cursor: pointer; line-height: 1.2; }
+  .btn.pri { background: var(--blue); color: #08111c; }
+  .btn.pri:hover { background: #6bb5ff; }
+  .btn.sec { background: transparent; color: var(--txt); border-color: var(--line2); }
+  .btn.sec:hover { border-color: var(--blue); color: var(--hi); }
+  .btn small { font-weight: 500; opacity: 0.75; font-size: 13px; }
+  .btn svg { width: 18px; height: 18px; flex: none; }
+
+  /* Cabecera */
+  header.top { position: sticky; top: 0; z-index: 10; background: rgba(13, 17, 23, 0.86); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  header.top .wrap { display: flex; align-items: center; gap: 22px; height: 60px; }
+  .logo { display: inline-flex; align-items: center; gap: 10px; color: var(--hi); font-weight: 700; font-size: 19px; text-decoration: none; letter-spacing: -0.02em; }
+  .logo img { width: 30px; height: 30px; border-radius: 7px; border: 1px solid var(--line2); }
+  header.top nav { display: flex; gap: 20px; margin-left: auto; }
+  header.top nav a { color: var(--mut); text-decoration: none; font-size: 15px; }
+  header.top nav a:hover { color: var(--hi); }
+  header.top .btn { padding: 8px 14px; font-size: 15px; }
+  @media (max-width: 760px) { header.top nav { display: none; } header.top .btn { margin-left: auto; } }
+
+  /* Portada */
+  .hero { position: relative; padding: 72px 0 40px; border-top: 0; overflow: hidden; }
+  .hero::before { content: ""; position: absolute; inset: 0; z-index: -2;
+    background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-size: 64px 64px; opacity: 0.35;
+    -webkit-mask-image: radial-gradient(ellipse 75% 70% at 50% 20%, #000 20%, transparent 78%); mask-image: radial-gradient(ellipse 75% 70% at 50% 20%, #000 20%, transparent 78%); }
+  .hero::after { content: ""; position: absolute; inset: 0; z-index: -1;
+    background: radial-gradient(600px 300px at 18% 8%, rgba(38, 166, 154, 0.16), transparent 70%), radial-gradient(700px 340px at 85% 0%, rgba(74, 163, 255, 0.16), transparent 70%); }
+  .hero h1 { font-size: clamp(38px, 6.6vw, 68px); font-weight: 750; max-width: 16ch; }
+  .hero h1 em { font-style: normal; color: var(--up); }
+  .hero .lead { margin-top: 20px; font-size: clamp(18px, 2.1vw, 21px); }
+  .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; align-items: center; }
+  .cta .btn.pri { padding: 14px 24px; font-size: 18px; }
+  .cta-nota { margin-top: 14px; font-size: 14px; color: var(--mut); }
+  .cta-nota a { color: var(--mut); }
+  .sellos { list-style: none; display: flex; flex-wrap: wrap; gap: 10px 22px; padding: 0; margin: 28px 0 0; font-size: 15px; color: #b6c0cc; }
+  .sellos li { display: inline-flex; align-items: center; gap: 8px; }
+  .sellos li::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--up); flex: none; }
+
+  /* Ventana y teléfono */
+  .ventana { margin-top: 52px; border: 1px solid var(--line2); border-radius: 14px; overflow: hidden; background: #0a0d12; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(74, 163, 255, 0.06); }
+  .ventana .barra { display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px; background: var(--panel2); border-bottom: 1px solid var(--line); font-size: 13px; color: var(--mut); }
+  .ventana .barra i { width: 11px; height: 11px; border-radius: 50%; background: var(--line2); }
+  .ventana .barra span { margin-left: 8px; }
+  .telefono { width: min(270px, 70vw); border: 1px solid var(--line2); border-radius: 30px; padding: 9px; background: #0a0d12; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5); }
+  .telefono img { border-radius: 22px; }
+  @media (max-width: 640px) { /* en el teléfono la portada muestra la captura del teléfono, en su marco */
+    .hero .ventana { width: min(270px, 70vw); margin: 44px auto 0; border-radius: 30px; padding: 9px; }
+    .hero .ventana .barra { display: none; }
+    .hero .ventana img { border-radius: 22px; }
+  }
+
+  /* Características */
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 40px; }
+  @media (max-width: 900px) { .grid3 { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 600px) { .grid3 { grid-template-columns: 1fr; } }
+  .card { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 22px; }
+  .card h3 { margin-bottom: 8px; }
+  .card p { color: #b6c0cc; font-size: 16px; }
+  .card .ico { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: var(--panel2); border: 1px solid var(--line2); margin-bottom: 16px; }
+  .card .ico svg { width: 20px; height: 20px; }
+
+  .fila { display: grid; grid-template-columns: 0.85fr 1.15fr; gap: 48px; align-items: center; margin-top: 72px; }
+  .fila.inv { grid-template-columns: 1.15fr 0.85fr; }
+  .fila.inv .txt { order: 2; }
+  .fila .txt h3 { font-size: clamp(23px, 3vw, 29px); margin-bottom: 14px; }
+  .fila .txt p { color: #b6c0cc; }
+  .fila .txt ul { margin: 16px 0 0; padding-left: 20px; color: #b6c0cc; }
+  .fila .txt li { margin: 6px 0; }
+  .fila .ventana { margin-top: 0; }
+  .fila .tel { display: flex; justify-content: center; align-items: flex-start; gap: 18px; }
+  .fila .tel .telefono:nth-child(2) { margin-top: 46px; }
+  @media (max-width: 860px) { .fila, .fila.inv { grid-template-columns: 1fr; gap: 28px; margin-top: 56px; } .fila.inv .txt { order: 0; } .fila .tel .telefono:nth-child(2) { display: none; } }
+
+  /* Descargas */
+  .so { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; margin-top: 40px; }
+  @media (max-width: 860px) { .so { grid-template-columns: 1fr; } }
+  .so .card { display: flex; flex-direction: column; gap: 14px; scroll-margin-top: 80px; }
+  .so .card.mio { border-color: var(--blue); box-shadow: 0 0 0 1px rgba(74, 163, 255, 0.25); }
+  .so h3 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 21px; }
+  .so h3 svg { width: 24px; height: 24px; flex: none; }
+  .tag { display: none; font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--blue); border: 1px solid var(--blue); border-radius: 999px; padding: 1px 9px; }
+  .mio .tag { display: inline-block; }
+  .so p, .so li { font-size: 15.5px; color: #b6c0cc; }
+  .so ol, .so ul { margin: 0; padding-left: 20px; }
+  .so li { margin: 5px 0; }
+  .so .btns { display: flex; flex-wrap: wrap; gap: 10px; }
+  .so .btn { padding: 10px 16px; font-size: 16px; }
+  .so details { border-top: 1px solid var(--line); padding-top: 12px; }
+  .so summary { cursor: pointer; color: var(--txt); font-size: 15.5px; font-weight: 600; }
+  .so details > *:not(summary) { margin-top: 10px; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--amber); border: 1px solid rgba(240, 180, 41, 0.4); background: rgba(240, 180, 41, 0.07); border-radius: 999px; padding: 4px 12px; align-self: flex-start; }
+  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
+  code { background: #1b2330; border-radius: 5px; padding: 2px 7px; font: 14px/1.5 ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace; color: var(--txt); white-space: nowrap; }
+  .so code { white-space: normal; overflow-wrap: anywhere; }
+  kbd { border: 1px solid var(--line2); border-radius: 5px; padding: 0 6px; font: inherit; font-size: 14px; background: var(--panel2); }
+  .sumas { margin-top: 22px; font-size: 14.5px; color: var(--mut); }
+
+  /* Gratis y código */
+  .dos { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 40px; }
+  @media (max-width: 860px) { .dos { grid-template-columns: 1fr; } }
+  .dos .card { padding: 28px; }
+  .dos .card h3 { font-size: 22px; margin-bottom: 12px; }
+  .dos .card p + p { margin-top: 12px; }
+  .dos .card .btn { margin-top: 20px; }
+  .repo { font: 15px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--txt); background: #0a0d12; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-top: 18px; word-break: break-all; }
+  .repo a { color: var(--txt); text-decoration: none; }
+  .repo a:hover { color: var(--blue); }
+
+  /* Preguntas */
+  .faq { max-width: 800px; margin-top: 32px; }
+  .faq details { border-bottom: 1px solid var(--line); padding: 16px 0; }
+  .faq summary { cursor: pointer; font-weight: 600; color: var(--hi); font-size: 18px; list-style: none; display: flex; justify-content: space-between; gap: 16px; }
+  .faq summary::-webkit-details-marker { display: none; }
+  .faq summary::after { content: "+"; color: var(--mut); font-weight: 400; flex: none; }
+  .faq details[open] summary::after { content: "−"; }
+  .faq details p { margin-top: 10px; color: #b6c0cc; }
+
+  /* Cierre y pie */
+  .cierre { text-align: center; }
+  .cierre .lead { margin: 16px auto 0; }
+  .cierre .cta { justify-content: center; }
+  footer { border-top: 1px solid var(--line); padding: 36px 0 48px; font-size: 14.5px; color: var(--mut); }
+  footer .wrap { display: grid; gap: 14px; }
+  footer nav { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+  footer a { color: #b6c0cc; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#contenido">Saltar al contenido</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="logo" href="./" aria-label="Velas, inicio"><img src="icon.svg" alt="" width="30" height="30">Velas</a>
+    <nav aria-label="Secciones">
+      <a href="#caracteristicas">Características</a>
+      <a href="#descargar">Descargar</a>
+      <a href="#codigo">Código</a>
+      <a href="#preguntas">Preguntas</a>
+    </nav>
+    <a class="btn sec" href="https://velas.andino.trade/">Abrir en el navegador</a>
+  </div>
+</header>
+
+<main id="contenido">
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">Gratis · sin cuenta · sin anuncios</p>
+    <h1>Gráficas de velas, <em>sin ruido</em>.</h1>
+    <p class="lead">Escribe un símbolo y ya: cripto en vivo, acciones, índices, materias primas y divisas,
+    con los indicadores y las herramientas de dibujo que de verdad se usan. Para Windows, Mac, Linux,
+    Android y la web.</p>
+    <div class="cta">
+      <a class="btn pri" id="ctaPrincipal" href="#descargar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>
+        <span id="ctaTexto">Descargar Velas</span>
+      </a>
+      <a class="btn sec" href="https://velas.andino.trade/">Usarla ahora en el navegador</a>
+    </div>
+    <p class="cta-nota" id="ctaNota">Versión 1.0.0 · <a href="#descargar">todas las descargas</a></p>
+    <ul class="sellos" aria-label="En resumen">
+      <li>No cobra nada</li>
+      <li>No pide registro</li>
+      <li>Hoy no muestra publicidad</li>
+      <li>Código a la vista</li>
+      <li>Lo tuyo se guarda en tu equipo</li>
+    </ul>
+    <div class="ventana">
+      <div class="barra" aria-hidden="true"><i></i><i></i><i></i><span>Velas</span></div>
+      <picture>
+        <source media="(max-width: 640px)" srcset="img/telefono-btc.avif" type="image/avif" width="540" height="960">
+        <source media="(max-width: 640px)" srcset="img/telefono-btc.png" width="540" height="960">
+        <source srcset="img/escritorio-btc.avif" type="image/avif" width="1600" height="900">
+        <img src="img/escritorio-btc.png" width="1600" height="900" fetchpriority="high"
+             alt="Velas con la gráfica de Bitcoin en velas de 4 horas: tres medias móviles, Squeeze Momentum y ADX">
+      </picture>
+    </div>
+  </div>
+</section>
+
+<section id="caracteristicas">
+  <div class="wrap">
+    <p class="kicker">Qué trae</p>
+    <h2>Todo lo que usas a diario. Nada que estorbe.</h2>
+    <p class="lead" style="margin-top:16px">Velas abre al instante, no te pide crear una cuenta y no tiene
+    ventanas emergentes. Es la gráfica, tus indicadores y tus trazos.</p>
+
+    <div class="grid3">
+      <div class="card">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="#26a69a" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 3v18M17 5v16"/><rect x="4.5" y="8" width="5" height="8" rx="1" fill="#26a69a" stroke="none"/><rect x="14.5" y="9" width="5" height="7" rx="1" fill="#ef5350" stroke="none"/></svg></div>
+        <h3>Todos los mercados</h3>
+        <p>Cripto de Binance en vivo, y acciones, índices, materias primas y divisas de la bolsa. Escribe
+        <code>sol</code>, <code>aapl</code>, <code>spx</code>, <code>gold</code> o <code>usdcop</code>.</p>
+      </div>
+      <div class="card">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="#4aa3ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17c3-1 4-8 7-8s3 6 6 6 3-7 5-9"/></svg></div>
+        <h3>Indicadores a tu medida</h3>
+        <p>Tres medias móviles (EMA o SMA), Squeeze Momentum, ADX y volumen. Cada uno con sus
+        parámetros y colores, y escala logarítmica cuando hace falta.</p>
+      </div>
+      <div class="card">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="#f0b429" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20L20 4M4 20l2.5-.6M4 20l.6-2.5"/><circle cx="20" cy="4" r="1.6"/></svg></div>
+        <h3>Herramientas de dibujo</h3>
+        <p>Líneas, horizontales, rectángulos, texto, regla, y retrocesos y extensiones de Fibonacci.
+        Quedan guardados con cada gráfica.</p>
+      </div>
+      <div class="card">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="#26a69a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5" stroke="#ef5350"/></svg></div>
+        <h3>Posición larga y corta</h3>
+        <p>Marca entrada, stop y objetivo: Velas calcula la relación riesgo/beneficio y el tamaño de
+        la posición para arriesgar el porcentaje de capital que tú elijas.</p>
+      </div>
+      <div class="card">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="#d05cf5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h7l2 3h9v9H3z"/><path d="M3 7V5h6l1.5 2"/></svg></div>
+        <h3>Pestañas y lista</h3>
+        <p>Cada pestaña es una gráfica con su símbolo y su temporalidad, de 1 minuto a 1 semana. Tu
+        lista de símbolos va por secciones, y pestañas, trazos y ajustes quedan guardados.</p>
+      </div>
+      <div class="card">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="#4aa3ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.500-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></div>
+        <h3>Privada por diseño</h3>
+        <p>Sin cuenta, sin rastreadores y sin anuncios. Tu lista, tus trazos y tus ajustes se guardan
+        en tu equipo, no en un servidor.</p>
+      </div>
+    </div>
+
+    <div class="fila">
+      <div class="txt">
+        <h3>Ajusta cada indicador sin salir de la gráfica</h3>
+        <p>Longitudes, multiplicadores, colores y niveles de Fibonacci se cambian en un panel y se ven
+        al instante. El Squeeze Momentum reproduce el script de LazyBear y el ADX, el método clásico de
+        Wilder.</p>
+        <ul>
+          <li>Temporalidades: 1m, 5m, 15m, 1h, 4h, 1D y 1S.</li>
+          <li>Cripto en tiempo real; la bolsa puede llegar con algunos minutos de retraso.</li>
+          <li>Acciones de Estados Unidos y de otras bolsas, como <code>ecopetrol.cl</code>.</li>
+        </ul>
+      </div>
+      <div class="ventana">
+        <div class="barra" aria-hidden="true"><i></i><i></i><i></i><span>Velas</span></div>
+        <picture>
+          <source srcset="img/escritorio-indicadores.avif" type="image/avif">
+          <img src="img/escritorio-indicadores.png" width="1180" height="800" loading="lazy"
+               alt="Panel de indicadores de Velas sobre la gráfica diaria de Apple: medias móviles, Squeeze Momentum, ADX y niveles de Fibonacci">
+        </picture>
+      </div>
+    </div>
+
+    <div class="fila inv">
+      <div class="txt">
+        <h3>También en el teléfono</h3>
+        <p>La misma Velas, pensada para el dedo: uno desplaza la gráfica, dos la amplían y el dedo
+        quieto saca el cursor con precio y fecha. Instalada, abre a pantalla completa como cualquier
+        otra app.</p>
+        <ul>
+          <li>Android: desde Chrome (Google Play está en revisión).</li>
+          <li>iPhone y iPad: desde Safari, «Agregar a inicio».</li>
+        </ul>
+      </div>
+      <div class="tel">
+        <div class="telefono">
+          <picture>
+            <source srcset="img/telefono-posicion.avif" type="image/avif">
+            <img src="img/telefono-posicion.png" width="540" height="960" loading="lazy"
+                 alt="Velas en el teléfono con una posición larga dibujada sobre Bitcoin: objetivo, stop y relación riesgo/beneficio">
+          </picture>
+        </div>
+        <div class="telefono">
+          <picture>
+            <source srcset="img/telefono-lista.avif" type="image/avif">
+            <img src="img/telefono-lista.png" width="540" height="960" loading="lazy"
+                 alt="Lista de símbolos de Velas en el teléfono, por secciones: índices, acciones y materias primas">
+          </picture>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="descargar">
+  <div class="wrap">
+    <p class="kicker">Descargar</p>
+    <h2>Instálala en tu equipo</h2>
+    <p class="lead" style="margin-top:16px">Queda con su propio ícono y su propia ventana. Es la misma Velas
+    en todos los sistemas, y sus mejoras llegan solas, como en la web.</p>
+
+    <div class="so" id="sistemas">
+
+      <div class="card" id="windows" data-so="windows">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke="#4aa3ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M12 9v11"/></svg>Windows <span class="tag">tu equipo</span></h3>
+        <div class="btns">
+          <a class="btn pri" id="dlWin" href="descargas/Velas_1.0.0_x64-setup.exe" download>Descargar para Windows <small>.exe</small></a>
+          <a class="btn sec" id="tiendaWin" href="#" target="_blank" rel="noopener" hidden>Microsoft Store</a>
+        </div>
+        <p>Windows 10 y 11, de 64 bits (1 MB). Se instala para tu usuario, sin permisos de administrador.</p>
+        <span class="pill" id="revWin">Microsoft Store: en revisión</span>
+        <details>
+          <summary>Si Windows muestra «Windows protegió su PC»</summary>
+          <p>El instalador todavía no lleva una firma de pago, así que SmartScreen no lo reconoce. Pulsa
+          <b>Más información</b> y luego <b>Ejecutar de todas formas</b>. Cuando Velas salga en Microsoft
+          Store podrás instalarla desde ahí, sin este aviso.</p>
+        </details>
+        <details>
+          <summary>Sin descargar nada</summary>
+          <p>Abre <a href="https://velas.andino.trade/instalar.html">Velas en Edge, Chrome o Brave</a> y
+          pulsa el ícono de instalar de la barra de direcciones. Queda en el menú Inicio.</p>
+        </details>
+      </div>
+
+      <div class="card" id="mac" data-so="mac">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke="#d7dde5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M2.500 19h19"/></svg>Mac <span class="tag">tu equipo</span></h3>
+        <div class="btns">
+          <a class="btn pri" id="dlMac" href="descargas/Velas_1.0.0_universal.dmg" download>Descargar para Mac <small>.dmg</small></a>
+        </div>
+        <p>Un solo archivo (3 MB) para Apple Silicon e Intel. Abre el .dmg y arrastra Velas a Aplicaciones.</p>
+        <details id="macPrimera">
+          <summary>La primera vez que la abras</summary>
+          <p>Velas no está firmada con Apple (esa firma cuesta US$99 al año), así que macOS avisa que no
+          puede verificarla. Para abrirla:</p>
+          <ol>
+            <li>Ábrela una vez y cierra el aviso.</li>
+            <li>Ve a <b>Ajustes del Sistema → Privacidad y seguridad</b> (en algunos Mac, «Configuración del Sistema»).</li>
+            <li>Abajo, junto a «Velas», pulsa <b>Abrir igualmente</b> (o «Abrir de todos modos»).</li>
+          </ol>
+          <p>Solo se hace una vez. El código es público: puedes revisar qué hace antes de abrirla.</p>
+        </details>
+        <details>
+          <summary>Sin descargar nada</summary>
+          <p>En <b>Safari</b> (macOS 14 o más nuevo), abre <a href="https://velas.andino.trade/">Velas</a> y
+          elige <b>Archivo → Agregar al Dock</b>. En Chrome, Edge o Brave, pulsa el ícono de instalar de la
+          barra de direcciones. Queda en el Dock, sin ningún aviso.</p>
+        </details>
+      </div>
+
+      <div class="card" id="linux" data-so="linux">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke="#f0b429" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 10l3 2.500L7 15M12.500 15H17"/></svg>Linux <span class="tag">tu equipo</span></h3>
+        <div class="btns">
+          <a class="btn pri" href="descargas/Velas_1.0.0_amd64.deb" download>.deb</a>
+          <a class="btn sec" href="descargas/Velas-1.0.0-1.x86_64.rpm" download>.rpm</a>
+          <a class="btn sec" href="descargas/Velas_1.0.0_amd64.AppImage" download>AppImage</a>
+        </div>
+        <ul>
+          <li><b>.deb</b> (2 MB): Debian 12, Ubuntu 22.04, Mint 21 y más nuevos. Doble clic, o
+          <code>sudo apt install ./Velas_1.0.0_amd64.deb</code></li>
+          <li><b>.rpm</b> (2 MB): Fedora y openSUSE. <code>sudo dnf install ./Velas-1.0.0-1.x86_64.rpm</code></li>
+          <li><b>AppImage</b> (77 MB): otras distribuciones de 2022 en adelante, sin instalar. Dale
+          permiso de ejecución y ábrelo.</li>
+        </ul>
+        <p class="mut">Para equipos de 64 bits (x86_64).</p>
+      </div>
+
+      <div class="card" id="android" data-so="android">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke="#26a69a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.500" width="10" height="19" rx="2.500"/><circle cx="12" cy="18" r="0.900" fill="#26a69a"/></svg>Android <span class="tag">tu equipo</span></h3>
+        <div class="btns">
+          <a class="btn pri" id="tiendaAnd" href="#" target="_blank" rel="noopener" hidden>Obtener en Google Play</a>
+          <a class="btn sec" href="https://velas.andino.trade/">Abrir Velas en Chrome</a>
+        </div>
+        <span class="pill" id="revAnd">Google Play: en revisión</span>
+        <p>Mientras llega a Google Play, se instala desde el navegador: abre Velas en Chrome o Brave,
+        menú <kbd>⋮</kbd> → <b>Agregar a pantalla principal</b> o <b>Instalar app</b>.</p>
+      </div>
+
+      <div class="card" id="ios" data-so="ios">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke="#d7dde5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.500" y="2.500" width="11" height="19" rx="2.500"/><path d="M10.500 18.500h3"/></svg>iPhone y iPad <span class="tag">tu equipo</span></h3>
+        <div class="btns">
+          <a class="btn sec" href="https://velas.andino.trade/">Abrir Velas en Safari</a>
+        </div>
+        <p>Abre Velas en Safari, pulsa <b>Compartir</b> y elige <b>Agregar a inicio</b>. Queda como una
+        app a pantalla completa. Por ahora no está en la App Store.</p>
+      </div>
+
+      <div class="card" id="web" data-so="web">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke="#4aa3ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.500 2.700 3.700 5.700 3.700 9s-1.200 6.300-3.700 9c-2.500-2.700-3.700-5.700-3.700-9S9.500 5.700 12 3z"/></svg>En el navegador</h3>
+        <div class="btns">
+          <a class="btn sec" href="https://velas.andino.trade/">Abrir Velas</a>
+        </div>
+        <p>No hace falta instalar nada: Velas funciona completa en cualquier navegador moderno, y lo
+        que guardes queda en ese navegador.</p>
+      </div>
+
+    </div>
+    <p class="sumas">Sumas de comprobación de los instaladores: <a href="descargas/SHA256SUMS">SHA256SUMS</a>.
+    Lo que guardas (lista, pestañas, dibujos y ajustes) queda en cada equipo y no se sincroniza entre ellos.</p>
+  </div>
+</section>
+
+<section id="codigo">
+  <div class="wrap">
+    <p class="kicker">Gratis y con el código a la vista</p>
+    <h2>No cobra, no vende tus datos y puedes leer su código</h2>
+    <div class="dos">
+      <div class="card">
+        <h3>No cuesta nada</h3>
+        <p>Velas no cobra por instalarla ni por usarla, no tiene planes de pago ni funciones bloqueadas, y
+        hoy no muestra publicidad.</p>
+        <p>Tampoco te pide correo, teléfono ni ningún otro dato: no hay cuenta que crear. Para traer los
+        precios, la app solo pide el símbolo y la temporalidad que estás viendo.</p>
+        <a class="btn sec" href="privacidad.html">Leer la política de privacidad</a>
+      </div>
+      <div class="card">
+        <h3>El código es público</h3>
+        <p>Todo el código de Velas está a la vista: la app web, la de Android, la de escritorio y el
+        servidor. Puedes leerlo, compilarlo tú mismo, cambiarlo y compartirlo gratis para uso personal y
+        sin fines de lucro, bajo la licencia PolyForm Noncommercial 1.0.0. El uso comercial del código
+        requiere una licencia aparte, que se pide abriendo un reporte en el repositorio.</p>
+        <p class="repo"><a href="https://github.com/awakeelectronik/velas">github.com/awakeelectronik/velas</a></p>
+        <a class="btn sec" href="https://github.com/awakeelectronik/velas">Ver el código en GitHub</a>
+      </div>
+    </div>
+    <p class="mut" style="margin-top:22px;font-size:15.5px;max-width:80ch">¿Encontraste un error o te falta algo?
+    Abre un <a href="https://github.com/awakeelectronik/velas/issues">reporte en GitHub</a>. Las gráficas se dibujan con
+    <a href="https://www.tradingview.com/lightweight-charts/" rel="noopener">Lightweight Charts™</a> de TradingView
+    (licencia Apache 2.0).</p>
+  </div>
+</section>
+
+<section id="preguntas">
+  <div class="wrap">
+    <p class="kicker">Preguntas</p>
+    <h2>Lo que suelen preguntar</h2>
+    <div class="faq">
+      <details>
+        <summary>¿De dónde salen los precios?</summary>
+        <p>La cripto viene de Binance, en vivo. Las acciones, los índices, las materias primas y las divisas
+        llegan a través de un servidor propio que consulta los datos de bolsa, y pueden venir con algunos
+        minutos de retraso.</p>
+      </details>
+      <details>
+        <summary>¿De verdad es gratis? ¿Dónde está el truco?</summary>
+        <p>No hay truco: no cobra, no tiene compras dentro de la app y hoy no muestra publicidad. Es un
+        producto de MiCapi S.A.S. hecho para tener una gráfica rápida y limpia.</p>
+      </details>
+      <details>
+        <summary>¿Necesito crear una cuenta?</summary>
+        <p>No. Velas no tiene registro ni inicio de sesión. Tu lista, tus pestañas, tus dibujos y tus
+        ajustes se guardan en tu equipo.</p>
+      </details>
+      <details>
+        <summary>¿Se sincroniza entre mi computador y mi teléfono?</summary>
+        <p>No. Como no hay cuenta, cada equipo guarda lo suyo. Lo que configures en el computador no
+        aparece en el teléfono.</p>
+      </details>
+      <details>
+        <summary>¿Por qué Windows o macOS muestran un aviso al instalarla?</summary>
+        <p>Porque los instaladores descargados de esta página no llevan una firma de pago de Microsoft
+        ni de Apple, y ambos sistemas avisan cuando no conocen al editor. En Windows el aviso desaparece
+        al instalarla desde Microsoft Store (está en revisión); en Mac puedes evitarlo usando Safari →
+        Agregar al Dock (macOS 14 o más nuevo). El código es público y cada instalador tiene su suma de comprobación.</p>
+      </details>
+      <details>
+        <summary>¿Puedo operar o comprar desde Velas?</summary>
+        <p>No. Velas solo muestra gráficas: no se conecta a tu bróker ni a tu exchange, y no maneja
+        dinero. Es informativa; no es asesoría financiera ni una recomendación de inversión.</p>
+      </details>
+      <details>
+        <summary>¿Funciona sin internet?</summary>
+        <p>La app abre sin conexión, pero las velas necesitan internet para llegar.</p>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section class="cierre">
+  <div class="wrap">
+    <h2>Abre tu primera gráfica ahora</h2>
+    <p class="lead">Sin instalar nada, sin registrarte. Si te sirve, la dejas instalada.</p>
+    <div class="cta">
+      <a class="btn pri" href="https://velas.andino.trade/">Abrir Velas ahora</a>
+      <a class="btn sec" href="#descargar">Ver las descargas</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <nav aria-label="Enlaces">
+      <a href="https://velas.andino.trade/">Abrir Velas</a>
+      <a href="#descargar">Descargas</a>
+      <a href="https://github.com/awakeelectronik/velas">Código en GitHub</a>
+      <a href="privacidad.html">Privacidad</a>
+      <a href="mailto:dev@micapi.com">dev@micapi.com</a>
+    </nav>
+    <p>Velas es de <a href="https://micapi.com" rel="noopener">MiCapi S.A.S.</a> Es informativa: no es asesoría
+    financiera ni una recomendación de inversión. Los datos de bolsa pueden llegar con retraso.</p>
+    <p>Windows, macOS, Linux, Android, Google Play, Microsoft Store, Safari, Binance y TradingView son
+    marcas de sus respectivos dueños.</p>
+  </div>
+</footer>
+
+<script src="landing.js" defer></script>
+</body>
+</html>
