@@ -46,13 +46,19 @@ jobs:
           echo "--- firma"; codesign -dv Velas.app 2>&1 | grep -E 'Identifier|Signature|TeamIdentifier' || true
           codesign --verify --deep --strict Velas.app && echo "firma íntegra"
           echo "--- Gatekeeper"; spctl --assess --type execute -vv Velas.app 2>&1 || true
-          open Velas.app || true
-          sleep 12
+          # Con cuarentena, `open` no vuelve hasta que alguien responda el aviso de macOS: va de fondo.
+          open Velas.app &
+          sleep 15
           screencapture -x capturas/mac-aviso.png || echo 'sin captura'
-          if pgrep -f 'Velas.app/Contents/MacOS' >/dev/null; then echo 'RESULTADO: se abrió sin pedir permiso'; else echo 'RESULTADO: macOS la detuvo (ver capturas/mac-aviso.png)'; fi
-          # Lo que hace «Abrir igualmente» en Ajustes: quitar la cuarentena. Con eso debe abrir.
-          osascript -e 'tell application "System Events" to key code 53' 2>/dev/null || true
+          echo "--- texto del aviso"
+          osascript -e 'tell application "System Events" to get value of every static text of every window of (first process whose name is "CoreServicesUIAgent")' 2>&1 || true
+          titulo=$(osascript -e 'tell application "System Events" to get title of first window of (first process whose bundle identifier is "com.micapi.velas")' 2>/dev/null || true)
+          case "$titulo" in *'· Velas'*) echo 'RESULTADO: se abrió sin pedir permiso' ;; *) echo 'RESULTADO: macOS la detuvo y muestra su aviso (capturas/mac-aviso.png)' ;; esac
           pkill -f CoreServicesUIAgent 2>/dev/null || true
+          pkill -x open 2>/dev/null || true
+          pkill -f 'Velas.app/Contents/MacOS' 2>/dev/null || true
+          sleep 3
+          # Lo que hace «Abrir igualmente» en Ajustes: quitar la cuarentena. Con eso debe abrir.
           xattr -r -d com.apple.quarantine Velas.app
           open Velas.app
           titulo=''
