@@ -17,6 +17,8 @@ const server = remote ? null : spawn('python3', ['-m', 'http.server', '8767', '-
 if (server) await new Promise((r) => setTimeout(r, 900));
 
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'escritorio/tauri.conf.json'), 'utf8')).version;
+// Las tiendas con ficha publicada (deploy/tiendas.sh las enciende): lo que diga landing.js es lo que se espera ver.
+const [, TW, TA] = fs.readFileSync(path.join(ROOT, 'landing/landing.js'), 'utf8').match(/const TIENDAS = \{ windows: '([^']*)', android: '([^']*)' \};/);
 const REPO = 'https://github.com/awakeelectronik/velas';
 const APP = 'https://velas.andino.trade/';
 const UA = {
@@ -51,7 +53,7 @@ try {
     let s = await b.eval(estado);
     ok('el sistema de quien mira va primero y el botón de arriba lleva a su descarga', s.primero === 'linux' && s.mio === 'linux' && /Linux/.test(s.cta) && s.href === '#linux', J(s));
     ok('   la portada muestra la captura del escritorio, en su ventana', /^escritorio-btc\./.test(s.portada) && s.barra, J(s));
-    ok('   las tiendas no se ofrecen mientras no haya ficha publicada: dicen «en revisión»', !s.tiendaWin && !s.tiendaAnd && s.revWin && s.revAnd, J(s));
+    ok('   cada tienda se ofrece solo si ya tiene ficha publicada; si no, dice «en revisión»', s.tiendaWin === !!TW && s.revWin === !TW && s.tiendaAnd === !!TA && s.revAnd === !TA, J({ TW, TA, s }));
 
     const links = await b.eval(`(() => { const a = [...document.querySelectorAll('a[href]')].map((x) => x.getAttribute('href'));
       return { bajar: [...new Set(a.filter((h) => h.startsWith('descargas/')))], fuera: [...new Set(a.filter((h) => /^https?:/.test(h)))], correo: a.filter((h) => h.startsWith('mailto:')),
@@ -65,8 +67,9 @@ try {
       ok('   y esos archivos son los que hay compilados en dist/escritorio', falta.length === 0, J(falta) + ' vs ' + J(fs.readdirSync(dist)));
     }
     const hosts = [...new Set(links.fuera.map((h) => new URL(h).host))].sort();
+    const esperados = [...new Set(['github.com', 'micapi.com', 'velas.andino.trade', 'www.tradingview.com'].concat(TW ? [new URL(TW).host] : [], TA ? [new URL(TA).host] : []))].sort();
     ok('enlaza el código, la app y nada inesperado', links.fuera.includes(REPO) && links.fuera.includes(APP) && links.anclas.length === 0
-      && J(hosts) === J(['github.com', 'micapi.com', 'velas.andino.trade', 'www.tradingview.com']) && J(links.otras.sort()) === J(['./', 'privacidad.html']), J({ hosts, links }));
+      && J(hosts) === J(esperados) && J(links.otras.sort()) === J(['./', 'privacidad.html']), J({ hosts, links }));
 
     await b.eval(`document.querySelectorAll('img[loading=lazy]').forEach((i) => { i.loading = 'eager'; })`); await b.sleep(1200);
     const imgs = await b.eval(`[...document.querySelectorAll('img')].map((i) => ({ src: i.currentSrc.split('/').pop(), alt: i.getAttribute('alt'), w: i.getAttribute('width'), h: i.getAttribute('height'), ok: i.complete && i.naturalWidth > 0, deco: !!i.closest('.logo') }))`);
@@ -101,9 +104,9 @@ try {
 
     // ---- otros sistemas ----
     const espera = {
-      windows: (x) => /Windows/.test(x.cta) && /-setup\.exe$/.test(x.href) && x.baja,
+      windows: (x) => (TW ? /Microsoft Store/.test(x.cta) && x.href === TW && !x.baja : /Windows/.test(x.cta) && /-setup\.exe$/.test(x.href) && x.baja),
       mac: (x) => /Mac/.test(x.cta) && /\.dmg$/.test(x.href) && x.baja && x.macAbierta,
-      android: (x) => /Android/.test(x.cta) && x.href === '#android',
+      android: (x) => (TA ? /Google Play/.test(x.cta) && x.href === TA : /Android/.test(x.cta) && x.href === '#android'),
       ios: (x) => /iPhone/.test(x.cta) && x.href === '#ios',
     };
     for (const [so, [userAgent, platform]] of Object.entries(UA)) {

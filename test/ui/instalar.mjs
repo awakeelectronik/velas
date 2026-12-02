@@ -28,7 +28,8 @@ try {
     let s = await b.eval(estado);
     ok('abre con el sistema de quien mira primero y resaltado', s.primero === 'linux' && s.mio === 'linux', J(s));
     // (El botón «Instalar Velas» puede estar ya a la vista: este Chromium también ofrece instalarla.)
-    ok('   sin tiendas mientras no haya ficha publicada, y sin darla por instalada', !s.tiendaWin && !s.tiendaAnd && !s.ya, J(s));
+    const [, TW, TA] = fs.readFileSync(path.join(ROOT, 'instalar.html'), 'utf8').match(/const TIENDAS = \{ windows: '([^']*)', android: '([^']*)' \};/);
+    ok('   cada tienda sale solo si ya tiene ficha publicada, y sin darla por instalada', s.tiendaWin === !!TW && s.tiendaAnd === !!TA && !s.ya, J({ TW, TA, s }));
     const page = await b.eval(`({ so: [...document.querySelectorAll('#sistemas section')].map((x) => x.dataset.so).sort().join(), manifest: !!document.querySelector('link[rel=manifest]'), files: [...document.querySelectorAll('.files a')].map((a) => a.getAttribute('href')), otros: ['dlWin', 'dlMac'].map((id) => document.getElementById(id).getAttribute('href')), sums: !!document.querySelector('a[href="descargas/SHA256SUMS"]'), volver: !!document.querySelector('a[href="./"]'), priv: !!document.querySelector('a[href="privacidad.html"]') })`);
     ok('   trae los cinco sistemas, el manifiesto y cómo volver', page.so === 'android,ios,linux,mac,windows' && page.manifest && page.volver && page.priv, J(page));
     ok('   Linux ofrece .deb, .rpm y AppImage, con sus sumas', page.files.length === 3 && /\.deb$/.test(page.files[0]) && /\.rpm$/.test(page.files[1]) && /\.AppImage$/.test(page.files[2]) && page.sums, J(page.files));

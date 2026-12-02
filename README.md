@@ -190,8 +190,10 @@ https://apps.microsoft.com/detail/9N6BXXMV1015 y se administra en
 https://partner.microsoft.com/dashboard/products/9N6BXXMV1015/overview. El paquete solo aloja el
 sitio dentro de Edge, así que cada `./deploy/deploy.sh` le llega sin otro envío. El primer envío
 (versión 1.0.1: gratis, todos los países, ficha en español) entró a certificación el 2026-12-02 y
-se publica solo al aprobarse; cuando la ficha responda, pegar su dirección en `TIENDAS` de
-`landing/landing.js` y de `instalar.html` (igual con la de Google Play).
+se publica solo al aprobarse. Cuando la ficha responda (igual con la de Google Play),
+`./deploy/tiendas.sh` pone su dirección en `TIENDAS` de `landing/landing.js` y de `instalar.html`:
+mientras está vacía, las páginas dicen «en revisión»; con ella, muestran el botón de la tienda.
+Después van las pruebas y `./deploy/deploy.sh && ./deploy/landing.sh`.
 
 - Paquete: `./escritorio/paquete-windows.sh <versión>` lo pide al servicio de
   https://www.pwabuilder.com con la identidad del producto y lo deja en
