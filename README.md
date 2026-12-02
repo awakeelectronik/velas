@@ -4,8 +4,9 @@ Gráfica de velas liviana para cripto, acciones, índices, materias primas y div
 (EMA/SMA), Squeeze Momentum (LazyBear) y ADX. Cripto de Binance en vivo; lo demás, de la bolsa
 (Yahoo Finance) a través de un servidor propio mínimo. Sin cuenta y sin build.
 
-Velas es un subproducto de [MiCapi](https://micapi.com). El código está abierto a la vista y es gratis
-para uso personal y sin fines de lucro; el uso comercial requiere licencia (ver [Licencia](#licencia)).
+Velas es un subproducto de [MiCapi](https://micapi.com). Usarla es gratis para todos. El código es
+abierto: está aquí completo y es gratis para uso personal y sin fines de lucro; reutilizarlo con fines
+comerciales requiere licencia (ver [Licencia](#licencia)).
 
 ## Abrir
 
