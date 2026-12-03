@@ -140,7 +140,7 @@ en dos columnas. Instalada, abre también sin red (la app; las velas necesitan c
   `app/build/outputs/bundle/release/app-release.aab` con `jarsigner` y la llave de subida, que
   vive fuera del repo (alias `velas`). Queda en `dist/`.
 - `https://velas.andino.trade/.well-known/assetlinks.json` (`assetlinks.json`, lo sirve nginx) dice
-  qué apps y llaves pueden abrir el sitio como app (`com.micapi.velas` y la vieja `co.hipocondria.velas`): sin una huella que coincida con la firma del
+  qué apps y llaves pueden abrir el sitio como app (`com.micapi.velas`): sin una huella que coincida con la firma del
   APK, Android muestra la barra de la dirección arriba. Hoy tiene la llave de subida y la de
   depuración de este PC (`./gradlew assembleDebug`, para instalar por adb). Falta la llave con que
   Play firma la app (Play Console → Integridad de la app): agregarla antes de publicar.
@@ -229,16 +229,12 @@ las dos tiendas queden encendidas.
   usuario efímero, 127.0.0.1:8099, techo de 128 MB, no escribe en disco). Solo biblioteca estándar.
 - nginx: el sitio `/etc/nginx/sites-available/velas.andino.trade` (HTTPS con certbot) y
   `/etc/nginx/conf.d/limit_req_velas.conf` (5 consultas/s por IP). Copias en `deploy/`.
-- La dirección vieja, https://hipocondria.co/velas/ (snippet `/etc/nginx/snippets/velas.conf`,
-  incluido con una línea en el sitio `hipocondria.co`), sirve los mismos archivos; `app.js` la manda a
-  velas.andino.trade y se lleva lo guardado en el aparato. Se puede retirar cuando nadie la use.
 - Publicar cambios: `./deploy/deploy.sh` (corre las pruebas, sube estáticos y reinicia la API solo si
   cambió). Los instaladores van aparte, con `./deploy/subir-escritorio.sh`, a
   `/var/www/velas/descargas/` (deploy.sh no los toca), y la landing, con `./deploy/landing.sh`. Logs: `ssh pulsar journalctl -u velas-api -n 30`.
 - Retirar: `systemctl disable --now velas-api`; borrar `/etc/systemd/system/velas-api.service`,
-  `/opt/velas`, `/var/www/velas`, los archivos de nginx (sitio, symlink, snippet y límite), el
-  certificado (`certbot delete --cert-name velas.andino.trade`) y la línea `include snippets/velas.conf;`
-  de `/etc/nginx/sites-available/hipocondria.co`; `nginx -t && systemctl reload nginx`. La landing
+  `/opt/velas`, `/var/www/velas`, los archivos de nginx (sitio, symlink y límite) y el
+  certificado (`certbot delete --cert-name velas.andino.trade`); `nginx -t && systemctl reload nginx`. La landing
   es aparte: `/var/www/velas-landing` y el sitio `velas.micapi.com` (con su symlink y su
   certificado, `certbot delete --cert-name velas.micapi.com`).
 - DNS: un registro A `velas` (andino.trade) hacia el servidor.

@@ -10,20 +10,6 @@
   // Tres fuentes con la misma forma de datos; el símbolo dice cuál. "$AAPL" es la bolsa (Yahoo
   // Finance a través del servidor propio; no hay stream, se refresca consultando), "AAPLUSDT.P" un
   // contrato perpetuo de Binance Futuros (como en TradingView) y lo demás, Binance al contado.
-  // Mudanza a velas.andino.trade (2026-12): la dirección vieja redirige y se lleva lo guardado en el
-  // aparato (lista, ajustes, dibujos); la nueva lo toma solo si viene de allá y aún no tiene nada.
-  if (location.hostname === 'hipocondria.co') {
-    let s = null;
-    try { s = localStorage.getItem('velas.cfg.v1'); } catch { /* sin almacenamiento */ }
-    location.replace('https://velas.andino.trade/' + (s ? '#migrar=' + encodeURIComponent(s) : ''));
-    return;
-  }
-  if (location.hash.startsWith('#migrar=')) {
-    try {
-      if (document.referrer.startsWith('https://hipocondria.co/') && !localStorage.getItem('velas.cfg.v1')) localStorage.setItem('velas.cfg.v1', decodeURIComponent(location.hash.slice(8)));
-    } catch { /* sin almacenamiento o dato roto: arranca de cero */ }
-    history.replaceState(null, '', location.pathname + location.search);
-  }
   let API = location.protocol === 'file:' ? 'https://velas.andino.trade/api' : 'api';
   try { API = localStorage.getItem('velas.api') || API; } catch { /* sin almacenamiento */ }
   const MARKETS = {

@@ -12,18 +12,5 @@
         "14:6D:BA:70:6D:B2:F0:43:B2:47:04:C9:5A:14:38:77:80:95:53:B2:EC:E7:A1:93:38:CC:64:94:D7:F4:10:CF"
       ]
     }
-  },
-  {
-    "relation": [
-      "delegate_permission/common.handle_all_urls"
-    ],
-    "target": {
-      "namespace": "android_app",
-      "package_name": "co.hipocondria.velas",
-      "sha256_cert_fingerprints": [
-        "6B:79:A1:B5:EE:F0:B1:93:EB:2C:BE:CE:CD:45:6E:3F:EE:47:8A:DA:66:D2:01:17:67:49:84:42:07:61:2F:BA",
-        "14:6D:BA:70:6D:B2:F0:43:B2:47:04:C9:5A:14:38:77:80:95:53:B2:EC:E7:A1:93:38:CC:64:94:D7:F4:10:CF"
-      ]
-    }
   }
 ]
