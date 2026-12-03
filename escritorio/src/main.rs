@@ -18,7 +18,7 @@ use tauri::{Manager, Url, WebviewUrl, WebviewWindowBuilder};
 // compilar con VELAS_SITIO=https://… ./escritorio/construir.sh.
 const SITIO: &str = match option_env!("VELAS_SITIO") {
     Some(s) if !s.is_empty() => s,
-    _ => "https://velas.andino.trade/",
+    _ => "https://velas.micapi.com/app/",
 };
 
 // Corre antes que cada página, la portada local y el sitio:
@@ -51,14 +51,21 @@ fn guion_inicial() -> String {
     )
 }
 
-// Mismo origen que SITIO: mismo esquema, mismo host y mismo puerto. Nada de http si el sitio es
-// https, ni otro puerto, ni subdominios. Los instaladores (/descargas/) son del sitio pero no se
-// abren en la ventana: los baja el navegador del sistema.
+// El sitio es lo que cuelga de SITIO: mismo esquema, mismo host, mismo puerto y dentro de su
+// carpeta. Nada de http si el sitio es https, ni otro puerto, ni subdominios, ni el resto del
+// dominio: con SITIO en https://velas.micapi.com/app/, la landing que vive en la raíz se abre fuera
+// como cualquier otra página. Los instaladores (descargas/) son del sitio pero no se abren en la
+// ventana: los baja el navegador del sistema.
 fn es_el_sitio(url: &Url, sitio: &Url) -> bool {
+    let ruta = sitio.path();
+    let carpeta = &ruta[..=ruta.rfind('/').unwrap_or(0)]; // hasta la última barra: "/app/" o "/"
     url.scheme() == sitio.scheme()
         && url.host_str() == sitio.host_str()
         && url.port_or_known_default() == sitio.port_or_known_default()
-        && !url.path().starts_with("/descargas/")
+        && url
+            .path()
+            .strip_prefix(carpeta)
+            .is_some_and(|resto| !resto.starts_with("descargas/"))
 }
 
 // Lo que no es Velas se abre en el navegador o el correo del sistema, nunca dentro de la ventana.
@@ -148,4 +155,49 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("no se pudo abrir Velas");
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    fn dentro(sitio: &str, url: &str) -> bool {
+        es_el_sitio(&url.parse().unwrap(), &sitio.parse().unwrap())
+    }
+
+    #[test]
+    fn el_sitio_de_fabrica_es_una_direccion_https_que_termina_en_barra() {
+        let sitio: Url = SITIO.parse().unwrap();
+        assert_eq!(sitio.scheme(), "https");
+        assert!(sitio.path().ends_with('/'), "{SITIO}");
+        assert!(es_el_sitio(&sitio, &sitio));
+    }
+
+    #[test]
+    fn en_una_carpeta_solo_se_queda_lo_que_cuelga_de_ella() {
+        let s = "https://velas.micapi.com/app/";
+        for u in ["https://velas.micapi.com/app/", "https://velas.micapi.com/app/?s=BTCUSDT", "https://velas.micapi.com/app/#x",
+                  "https://velas.micapi.com/app/instalar.html", "https://velas.micapi.com/app/privacidad.html", "https://velas.micapi.com:443/app/"] {
+            assert!(dentro(s, u), "debería quedarse: {u}");
+        }
+        for u in ["https://velas.micapi.com/", "https://velas.micapi.com/privacidad.html", "https://velas.micapi.com/app",
+                  "https://velas.micapi.com/apple/", "https://velas.micapi.com/descargas/Velas_1.0.1_x64-setup.exe",
+                  "https://velas.micapi.com/app/descargas/Velas_1.0.1_x64-setup.exe", "https://velas.micapi.com/app/../",
+                  "http://velas.micapi.com/app/", "https://velas.micapi.com:8443/app/", "https://micapi.com/app/",
+                  "https://x.velas.micapi.com/app/", "https://velas.micapi.com.otro.com/app/", "https://velas.andino.trade/",
+                  "https://otro.com/https://velas.micapi.com/app/", "https://velas.micapi.com@otro.com/app/"] {
+            assert!(!dentro(s, u), "debería abrirse fuera: {u}");
+        }
+    }
+
+    #[test]
+    fn en_la_raiz_de_un_dominio_se_queda_todo_menos_las_descargas() {
+        let s = "https://velas.andino.trade/";
+        assert!(dentro(s, "https://velas.andino.trade/"));
+        assert!(dentro(s, "https://velas.andino.trade/instalar.html"));
+        assert!(!dentro(s, "https://velas.andino.trade/descargas/Velas_1.0.0_amd64.deb"));
+        assert!(!dentro(s, "https://andino.trade/"));
+        // Sin barra al final, la carpeta es la del archivo que nombra: aquí, la raíz.
+        assert!(dentro("https://ejemplo.com/app", "https://ejemplo.com/otra"));
+    }
 }

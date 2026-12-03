@@ -11,7 +11,7 @@ comerciales requiere licencia (ver [Licencia](#licencia)).
 ## Abrir
 
     ./velas                # PC: ventana propia dentro de Brave, desde estos archivos
-    https://velas.andino.trade/   # teléfono y web: la misma app, publicada en pulsar
+    https://velas.micapi.com/app/ # teléfono y web: la misma app, publicada en pulsar
     https://velas.micapi.com/     # la página del producto: qué es y dónde se descarga
 
 En Android: abrir la dirección en Brave o Chrome → menú ⋮ → "Agregar a pantalla principal" /
@@ -124,7 +124,7 @@ en dos columnas. Instalada, abre también sin red (la app; las velas necesitan c
 - `test/ui/`: la interfaz, manejando un Chromium sin ventana (necesita `/usr/bin/chromium` y red;
   no se publican). `node test/ui/escritorio.mjs` (mouse y teclado), `telefono.mjs` (táctil, 360x800
   y 412x915, vertical y apaisado) , `posicion.mjs` (posición larga y corta con el dedo) e `instalable.mjs` (manifiesto, íconos, service worker y abrir sin
-  red; sirve la carpeta en localhost:8765) e `instalar.mjs` (la página de instalación). Con `VELAS_URL=https://velas.andino.trade/` prueban el
+  red; sirve la carpeta en localhost:8765) e `instalar.mjs` (la página de instalación). Con `VELAS_URL=https://velas.micapi.com/app/` prueban el
   sitio publicado. `landing.mjs` prueba la landing (con `VELAS_LANDING_URL=https://velas.micapi.com/`,
   la publicada). `ver.mjs` deja capturas del teléfono en `~/.cache/velas-ui/shots/`.
 
@@ -150,10 +150,12 @@ en dos columnas. Instalada, abre también sin red (la app; las velas necesitan c
 En los tres es la misma Velas del sitio en una ventana propia, así que cada `./deploy/deploy.sh` les
 llega sin instalar otra versión. `escritorio/` es una cáscara de [Tauri](https://tauri.app) 2 (Rust;
 usa el navegador que ya trae cada sistema, por eso los instaladores pesan entre 1 y 3 MB). Abre
-https://velas.andino.trade/ (la dirección va en `escritorio/src/main.rs`, o en
+https://velas.micapi.com/app/ (la dirección va en `escritorio/src/main.rs`, o en
 `VELAS_SITIO=https://…` al compilar: cambiarla es sacar otra versión, y quien ya la tenía arranca
-sin lo guardado). Dentro de la ventana solo carga ese sitio, y sin ningún permiso sobre el equipo;
-los enlaces a otros sitios y el correo se abren en el navegador del sistema. F5 o Ctrl+R (Cmd+R)
+sin lo guardado; la 1.0.0 abría velas.andino.trade). Dentro de la ventana solo carga lo que cuelga
+de esa dirección, y sin ningún permiso sobre el equipo; la landing, los enlaces a otros sitios y el
+correo se abren en el navegador del sistema (lo prueba `docker build --target pruebas escritorio/`,
+que `construir.sh` corre antes de compilar). F5 o Ctrl+R (Cmd+R)
 recargan; abrirla dos veces trae la ventana que ya está.
 
 Los instaladores se ofrecen en la landing (https://velas.micapi.com/) y en `instalar.html`:
@@ -227,11 +229,17 @@ las dos tiendas queden encendidas.
 
 - Estáticos en `/var/www/velas`; API en `/opt/velas/velas_api.py`, servicio `velas-api` (systemd,
   usuario efímero, 127.0.0.1:8099, techo de 128 MB, no escribe en disco). Solo biblioteca estándar.
-- nginx: el sitio `/etc/nginx/sites-available/velas.andino.trade` (HTTPS con certbot) y
-  `/etc/nginx/conf.d/limit_req_velas.conf` (5 consultas/s por IP). Copias en `deploy/`.
+- La app se sirve en dos direcciones, con los mismos archivos y la misma API:
+  https://velas.micapi.com/app/ (la que se enlaza y la que abren las apps de escritorio desde la
+  1.0.1) y https://velas.andino.trade/ (la que abren la app de Play, la de Microsoft Store y las de
+  escritorio 1.0.0). Lo que cada quien guarda (lista, dibujos, ajustes) es por dirección.
+- nginx: el sitio `/etc/nginx/sites-available/velas.andino.trade` (HTTPS con certbot), el de
+  `velas.micapi.com` (abajo) y `/etc/nginx/conf.d/limit_req_velas.conf` (5 consultas/s por IP).
+  Copias en `deploy/`.
 - Publicar cambios: `./deploy/deploy.sh` (corre las pruebas, sube estáticos y reinicia la API solo si
   cambió). Los instaladores van aparte, con `./deploy/subir-escritorio.sh`, a
-  `/var/www/velas/descargas/` (deploy.sh no los toca), y la landing, con `./deploy/landing.sh`. Logs: `ssh pulsar journalctl -u velas-api -n 30`.
+  `/var/www/velas/descargas/` (deploy.sh no los toca; `./deploy/subir-escritorio.sh limpiar` borra
+  del servidor los de versiones anteriores), y la landing, con `./deploy/landing.sh`. Logs: `ssh pulsar journalctl -u velas-api -n 30`.
 - Retirar: `systemctl disable --now velas-api`; borrar `/etc/systemd/system/velas-api.service`,
   `/opt/velas`, `/var/www/velas`, los archivos de nginx (sitio, symlink y límite) y el
   certificado (`certbot delete --cert-name velas.andino.trade`); `nginx -t && systemctl reload nginx`. La landing
@@ -243,11 +251,16 @@ las dos tiendas queden encendidas.
   (`deploy/nginx-velas.micapi.com.conf` → `/etc/nginx/sites-available/velas.micapi.com`; prueba con
   `nginx -t` antes de recargar y, si falla, deja el anterior). Sus descargas son las mismas de
   `/var/www/velas/descargas/`. Es la única dirección que se deja indexar: la app lleva `noindex`.
+  Ese mismo sitio de nginx sirve la app en `/app/` (y su API en `/app/api/`), con las cabeceras de
+  la app y no las de la landing.
 - https://awakesoft.tech (y www) sirve la app, igual que velas.andino.trade y sin redirigir, desde
   ese mismo archivo de nginx. Los tres nombres comparten un certificado (`--cert-name
   velas.micapi.com`). DNS: A `velas` (micapi.com), A `@` y CNAME `www` (awakesoft.tech).
-- La app de Play, la de Microsoft Store y las de escritorio abren velas.andino.trade: no redirigir
-  ese host ni mover la app de su raíz.
+- La app de Play, la de Microsoft Store y las de escritorio 1.0.0 abren velas.andino.trade, y las
+  de escritorio desde la 1.0.1, velas.micapi.com/app/: no redirigir ninguna de las dos ni mover la
+  app de esas rutas. Pendiente: cuando las tiendas aprueben, sacar en cada una una versión que abra
+  velas.micapi.com/app/ (`android/twa-manifest.json`, `VELAS_SITIO` en `escritorio/paquete-windows.sh`)
+  y que se lleve lo guardado; después velas.andino.trade puede quedar solo redirigiendo.
 
 ## Notas de cálculo
 

@@ -11,4 +11,4 @@ if ! ssh pulsar 'cmp -s - /opt/velas/velas_api.py' < server/velas_api.py; then
   ssh pulsar 'mkdir -p /opt/velas && cat > /opt/velas/velas_api.py && chmod 644 /opt/velas/velas_api.py && systemctl restart velas-api' < server/velas_api.py
   echo "API actualizada y reiniciada"
 fi
-echo "publicado: https://velas.andino.trade/"
+echo "publicado: https://velas.micapi.com/app/ y https://velas.andino.trade/"

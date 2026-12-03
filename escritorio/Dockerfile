@@ -33,5 +33,14 @@ RUN --mount=type=cache,id=velas-cargo-registry,target=/opt/cargo/registry \
     && mkdir /out \
     && cp target/release/bundle/deb/*.deb target/release/bundle/rpm/*.rpm target/release/bundle/appimage/*.AppImage Cargo.lock /out/
 
+# Las pruebas de la cáscara: qué direcciones se quedan dentro de la ventana y cuáles se abren
+# fuera. construir.sh las corre antes de compilar (docker build --target pruebas .).
+FROM base AS pruebas
+WORKDIR /src
+COPY . .
+RUN --mount=type=cache,id=velas-cargo-registry,target=/opt/cargo/registry \
+    --mount=type=cache,id=velas-target,target=/src/target \
+    cargo test --locked
+
 FROM scratch AS out
 COPY --from=build /out/ /

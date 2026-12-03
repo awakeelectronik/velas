@@ -6,8 +6,8 @@
 #
 # Antes de subir revisa que exista lo que la página enlaza: los instaladores ya publicados
 # (./deploy/subir-escritorio.sh) y el repositorio público, con este código en su rama main.
-# SIN_REVISAR=1 se salta esa revisión. Al final comprueba que la landing responda y que
-# awakesoft.tech, que comparte el archivo de nginx, siga sirviendo la app.
+# SIN_REVISAR=1 se salta esa revisión. Al final comprueba que la landing responda y que la app
+# siga en /app/ y en awakesoft.tech, que van en el mismo archivo de nginx.
 set -eu
 cd "$(dirname "$(readlink -f "$0")")/.."
 SITIO=https://velas.micapi.com
@@ -15,7 +15,7 @@ CONF=/etc/nginx/sites-available/velas.micapi.com
 
 if [ -z "${SIN_REVISAR:-}" ]; then
   for f in $(grep -o 'href="descargas/[^"]*"' landing/index.html | cut -d'"' -f2 | sort -u); do
-    curl -fsSI -m 20 -o /dev/null "https://velas.andino.trade/$f" \
+    curl -fsSI -m 20 -o /dev/null "$SITIO/$f" \
       || { echo "falta publicar $f: corre ./deploy/subir-escritorio.sh"; exit 1; }
   done
   curl -fsS -m 20 -o /dev/null https://raw.githubusercontent.com/awakeelectronik/velas/main/landing/landing.js \
@@ -45,7 +45,9 @@ fi
 pagina=$(curl -fsS -m 20 "$SITIO/") || pagina=
 case "$pagina" in *'<title>Velas: gráficas de velas gratis'*) ;;
   *) echo "se subió, pero $SITIO/ no responde con la landing"; exit 1 ;; esac
-pagina=$(curl -fsS -m 20 https://awakesoft.tech/) || pagina=
-case "$pagina" in *'<title>Velas</title>'*) ;;
-  *) echo "ojo: https://awakesoft.tech/ dejó de servir la app; el sitio anterior está en $CONF.anterior"; exit 1 ;; esac
+for app in "$SITIO/app/" https://awakesoft.tech/; do
+  pagina=$(curl -fsS -m 20 "$app") || pagina=
+  case "$pagina" in *'<title>Velas</title>'*) ;;
+    *) echo "ojo: $app dejó de servir la app; el sitio anterior está en $CONF.anterior"; exit 1 ;; esac
+done
 echo "publicado: $SITIO/"

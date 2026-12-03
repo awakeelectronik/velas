@@ -1,6 +1,6 @@
 [package]
 name = "velas"
-version = "1.0.0"
+version = "1.0.1"
 description = "Gráficas de velas: cripto, acciones, índices, materias primas y divisas"
 authors = ["MiCapi S.A.S."]
 license = "PolyForm-Noncommercial-1.0.0"

@@ -5,6 +5,7 @@
 set -eu
 cd "$(dirname "$(readlink -f "$0")")"
 OUT=../dist/escritorio
+docker build --target pruebas . # las pruebas de la cáscara: si fallan, no compila
 rm -rf "$OUT" && mkdir -p "$OUT"
 docker build --build-arg "VELAS_SITIO=${VELAS_SITIO:-}" --target out --output "type=local,dest=$OUT" .
 # Cargo.lock fija las versiones de las dependencias y va al repo. Cargo solo lo toca si cambia

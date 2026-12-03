@@ -20,7 +20,7 @@ const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'escritorio/tauri.con
 // Las tiendas con ficha publicada (deploy/tiendas.sh las enciende): lo que diga landing.js es lo que se espera ver.
 const [, TW, TA] = fs.readFileSync(path.join(ROOT, 'landing/landing.js'), 'utf8').match(/const TIENDAS = \{ windows: '([^']*)', android: '([^']*)' \};/);
 const REPO = 'https://github.com/awakeelectronik/velas';
-const APP = 'https://velas.andino.trade/';
+const APP = 'app/'; // la app vive en una carpeta del mismo dominio
 const UA = {
   windows: ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36', 'Win32'],
   mac: ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15', 'MacIntel'],
@@ -67,9 +67,9 @@ try {
       ok('   y esos archivos son los que hay compilados en dist/escritorio', falta.length === 0, J(falta) + ' vs ' + J(fs.readdirSync(dist)));
     }
     const hosts = [...new Set(links.fuera.map((h) => new URL(h).host))].sort();
-    const esperados = [...new Set(['github.com', 'micapi.com', 'velas.andino.trade', 'www.tradingview.com'].concat(TW ? [new URL(TW).host] : [], TA ? [new URL(TA).host] : []))].sort();
-    ok('enlaza el código, la app y nada inesperado', links.fuera.includes(REPO) && links.fuera.includes(APP) && links.anclas.length === 0
-      && J(hosts) === J(esperados) && J(links.otras.sort()) === J(['./', 'privacidad.html']), J({ hosts, links }));
+    const esperados = [...new Set(['github.com', 'micapi.com', 'www.tradingview.com'].concat(TW ? [new URL(TW).host] : [], TA ? [new URL(TA).host] : []))].sort();
+    ok('enlaza el código, la app y nada inesperado', links.fuera.includes(REPO) && links.otras.includes(APP) && links.anclas.length === 0
+      && J(hosts) === J(esperados) && J(links.otras.sort()) === J(['./', 'app/', 'app/instalar.html', 'privacidad.html']), J({ hosts, links }));
 
     await b.eval(`document.querySelectorAll('img[loading=lazy]').forEach((i) => { i.loading = 'eager'; })`); await b.sleep(1200);
     const imgs = await b.eval(`[...document.querySelectorAll('img')].map((i) => ({ src: i.currentSrc.split('/').pop(), alt: i.getAttribute('alt'), w: i.getAttribute('width'), h: i.getAttribute('height'), ok: i.complete && i.naturalWidth > 0, deco: !!i.closest('.logo') }))`);
@@ -98,6 +98,10 @@ try {
       if (new URL(base).host === 'velas.micapi.com') {
         const api = await pide('api/klines?symbol=AAPL&interval=1d');
         const otra = await pide('https://awakesoft.tech/'); const texto = await otra.r.text();
+        const app = await pide('app/'); const appTexto = await app.r.text(); const salud = await pide('app/api/health'); const sinBarra = await pide('app');
+        ok('   la app vive en app/: responden ella y su API, sin dejarse indexar y sin la política de contenido de la landing', app.st === 200 && /<title>Velas<\/title>/.test(appTexto)
+          && /noindex/.test(app.r.headers.get('x-robots-tag') || '') && !app.r.headers.get('content-security-policy') && salud.st === 200 && sinBarra.st === 301,
+          J({ app: app.st, robots: app.r.headers.get('x-robots-tag'), csp: app.r.headers.get('content-security-policy'), salud: salud.st, sinBarra: sinBarra.st }));
         ok('   la landing no expone la API, y awakesoft.tech sigue sirviendo la app sin dejarse indexar', api.st === 404 && otra.st === 200 && /<title>Velas<\/title>/.test(texto) && /noindex/.test(otra.r.headers.get('x-robots-tag') || ''), J({ api: api.st, otra: otra.st, robots: otra.r.headers.get('x-robots-tag') }));
       }
     }

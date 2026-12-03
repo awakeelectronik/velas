@@ -1,5 +1,6 @@
 User-agent: *
 Allow: /
 Disallow: /descargas/
+Disallow: /app/descargas/
 
 Sitemap: https://velas.micapi.com/sitemap.xml
