@@ -5,8 +5,50 @@
   const $ = (id) => document.getElementById(id);
 
   // ---------- Constantes ----------
-  const INTERVALS = [['1m', '1m'], ['5m', '5m'], ['15m', '15m'], ['1h', '1h'], ['4h', '4h'], ['1d', '1D'], ['1w', '1S']];
-  const IV_MS = { '1m': 6e4, '5m': 3e5, '15m': 9e5, '1h': 36e5, '4h': 144e5, '1d': 864e5, '1w': 6048e5 };
+  // Temporalidades: un número y una unidad (m minuto, h hora, d día, w semana, M mes, y año), como
+  // las de Binance. Las que la fuente no da se arman sumando velas de una que sí (ver "Agregar").
+  const BASE_IVS = ['1m', '5m', '15m', '1h', '4h', '1d', '1w', '1M', '1y'];
+  const UNIT_MS = { m: 6e4, h: 36e5, d: 864e5, w: 6048e5, M: 2629746e3, y: 31556952e3 }; // mes y año: promedio
+  const UNIT_TXT = { m: 'm', h: 'h', d: 'D', w: 'S', M: 'M', y: 'A' };
+  const IV_RE = /^([1-9]\d{0,2})([mhdwMy])$/;
+  const ivOk = (iv) => typeof iv === 'string' && IV_RE.test(iv);
+  const ivN = (iv) => +iv.slice(0, -1), ivU = (iv) => iv.slice(-1);
+  const ivMs = (iv) => ivN(iv) * UNIT_MS[ivU(iv)];
+  const ivLabel = (iv) => ivN(iv) + UNIT_TXT[ivU(iv)];
+  const byLen = (a, b) => ivMs(a) - ivMs(b);
+  // Lo que se escribe a mano → temporalidad, o null. "45" = 45 minutos; m minuto y M mes, como en
+  // TradingView; también min, h, d, s (semana), mes y a (año). Se reduce: 120m es 2h y 12M es 1A.
+  function parseIv(text) {
+    const m = /^\s*(\d{1,4})\s*([a-zA-Z]*)\s*$/.exec(text || '');
+    if (!m || !+m[1]) return null;
+    const w = m[2], u = !w || w === 'm' || /^min/i.test(w) ? 'm' : w === 'M' || /^mes/i.test(w) ? 'M'
+      : /^h/i.test(w) ? 'h' : /^d/i.test(w) ? 'd' : /^[sw]/i.test(w) ? 'w' : /^[ay]/i.test(w) ? 'y' : null;
+    if (!u) return null;
+    let n = +m[1], k = u;
+    for (const [a, f, b] of [['m', 60, 'h'], ['h', 24, 'd'], ['d', 7, 'w'], ['M', 12, 'y']]) if (k === a && n % f === 0) { n /= f; k = b; }
+    return n <= 999 ? n + k : null;
+  }
+  // Inicio (ms, UTC) del periodo de esa temporalidad que contiene ms. Semanas desde el lunes.
+  const W0 = 4 * 864e5; // lunes 5 de enero de 1970
+  function bucketOf(iv, ms) {
+    const n = ivN(iv), u = ivU(iv);
+    if (u === 'M') { const d = new Date(ms), i = d.getUTCFullYear() * 12 + d.getUTCMonth(), b = i - i % n; return Date.UTC(Math.floor(b / 12), b % 12, 1); }
+    if (u === 'y') { const y = new Date(ms).getUTCFullYear(); return Date.UTC(y - y % n, 0, 1); }
+    const L = ivMs(iv), o = u === 'w' ? W0 : 0;
+    return Math.floor((ms - o) / L) * L + o;
+  }
+  function addIv(iv, ms, k) { // inicio del periodo k lugares después (o antes) del que abre en ms
+    const n = ivN(iv), u = ivU(iv), d = new Date(ms);
+    if (u === 'M') return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + k * n, 1);
+    if (u === 'y') return Date.UTC(d.getUTCFullYear() + k * n, 0, 1);
+    return ms + k * ivMs(iv);
+  }
+  function countIv(iv, from, to) { // cuántos periodos enteros van de from (un inicio) a to; negativo si to es antes
+    const u = ivU(iv);
+    if (u !== 'M' && u !== 'y') return Math.floor((to - from) / ivMs(iv));
+    const mi = (ms) => { const d = new Date(ms); return d.getUTCFullYear() * 12 + d.getUTCMonth(); };
+    return Math.floor((mi(to) - mi(from)) / (ivN(iv) * (u === 'y' ? 12 : 1)));
+  }
   // Tres fuentes con la misma forma de datos; el símbolo dice cuál. "$AAPL" es la bolsa (Yahoo
   // Finance a través del servidor propio; no hay stream, se refresca consultando), "AAPLUSDT.P" un
   // contrato perpetuo de Binance Futuros (como en TradingView) y lo demás, Binance al contado.
@@ -20,6 +62,9 @@
     perp: { rest: ['https://fapi.binance.com'], path: '/fapi/v1/klines', ws: ['wss://fstream.binance.com/market'] },
     bolsa: { rest: [API], path: '/klines', ws: null },
   };
+  // Lo que cada fuente da tal cual. 3d no sirve de base: Binance no la alinea como las demás.
+  MARKETS.spot.ivs = MARKETS.perp.ivs = ['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h', '1d', '3d', '1w', '1M'];
+  MARKETS.bolsa.ivs = ['1m', '5m', '15m', '1h', '4h', '1d', '1w'];
   const marketOf = (id) => (id[0] === '$' ? MARKETS.bolsa : id.endsWith('.P') ? MARKETS.perp : MARKETS.spot);
   const rawOf = (id) => (id[0] === '$' ? id.slice(1) : id.replace(/\.P$/, ''));
   const PAGE = 1000;      // velas por petición
@@ -109,8 +154,8 @@
     const def = d && Object.hasOwn(DEFAULTS.drawDef, d.k) && DEFAULTS.drawDef[d.k];
     if (!def || ![d.t1, d.p1, d.t2, d.p2].every(Number.isFinite)) return null;
     const o = { k: d.k, t1: d.t1, p1: d.p1, t2: d.t2, p2: d.p2 };
-    const ivs = Array.isArray(d.ivs) ? INTERVALS.map((x) => x[0]).filter((iv) => d.ivs.includes(iv)) : [];
-    if (ivs.length && ivs.length < INTERVALS.length) o.ivs = ivs;
+    const ivs = Array.isArray(d.ivs) ? [...new Set(d.ivs.filter(ivOk))].slice(0, 40) : [];
+    if (ivs.length) o.ivs = ivs;
     for (const key of Object.keys(def)) {
       const v = d[key];
       o[key] = key === 'color' ? (/^#[0-9a-f]{6}$/i.test(v) ? v : def.color)
@@ -150,10 +195,13 @@
       }
     }
     if (typeof c.symbol !== 'string' || !SYM_RE.test(c.symbol)) c.symbol = DEFAULTS.symbol;
-    if (!IV_MS[c.interval]) c.interval = DEFAULTS.interval;
+    if (!ivOk(c.interval)) c.interval = DEFAULTS.interval;
+    // Temporalidades propias que se guardaron en la barra, junto a las de siempre.
+    c.ivs = (Array.isArray(raw.ivs) ? raw.ivs : []).filter((iv) => ivOk(iv) && !BASE_IVS.includes(iv))
+      .filter((iv, i, a) => a.indexOf(iv) === i).slice(0, 12);
     // Pestañas: cada una, su símbolo y su temporalidad. symbol e interval son los de la que se ve
     // (cfg.tab); antes de que hubiera pestañas eran la única gráfica, y de ahí sale la primera.
-    c.tabs = (Array.isArray(raw.tabs) ? raw.tabs : []).filter((t) => t && typeof t.s === 'string' && SYM_RE.test(t.s) && IV_MS[t.iv])
+    c.tabs = (Array.isArray(raw.tabs) ? raw.tabs : []).filter((t) => t && typeof t.s === 'string' && SYM_RE.test(t.s) && ivOk(t.iv))
       .slice(0, MAX_TABS).map((t) => ({ s: t.s, iv: t.iv }));
     if (!c.tabs.length) c.tabs.push({ s: c.symbol, iv: c.interval });
     c.tab = Number.isInteger(raw.tab) && raw.tab >= 0 && raw.tab < c.tabs.length ? raw.tab : 0;
@@ -379,7 +427,6 @@
     afterRender();
   }
   const label = (id) => (id[0] === '$' ? id.slice(1) : id);
-  const ivLabel = (iv) => INTERVALS.find((x) => x[0] === iv)[1];
   function setTitle() { document.title = `${D.c.length ? fmt(D.c[D.c.length - 1], precision) + ' ' : ''}${label(cfg.symbol)} · Velas`; }
   function afterRender() { drawLegend(legendTarget()); setTitle(); }
 
@@ -419,7 +466,51 @@
     }
     throw lastErr || new Error('sin red');
   }
-  function shiftFor(interval) { return IV_MS[interval] < 864e5 ? TZ_SHIFT : 0; }
+  // ---------- Agregar ----------
+  // Una temporalidad que la fuente no da (45m, 2D, 1A…) sale de la más larga que sí da y la divide:
+  // se piden esas velas y se suman por periodo. Se limita a 900 velas por periodo, para que la vela
+  // en curso quepa en una sola petición.
+  function planOf(symbol, iv) { // → { base, agg } o null si no se puede armar
+    const have = marketOf(symbol).ivs;
+    if (have.includes(iv)) return { base: iv, agg: false };
+    const u = ivU(iv), cal = u === 'M' || u === 'y';
+    const fits = (b) => {
+      if (b === '3d') return false;
+      if (ivU(b) === 'M') return cal; // 1M arma meses y años
+      if (u === 'w' && ivU(b) === 'd' && ivN(b) !== 1) return false;
+      return cal ? ivMs(b) <= 864e5 : ivMs(iv) % ivMs(b) === 0;
+    };
+    const base = have.filter(fits).sort(byLen).pop();
+    return base && ivMs(iv) / ivMs(base) <= 900 ? { base, agg: true } : null;
+  }
+  function aggregate(base, iv) { // velas de la base → velas de iv; .tail = las de la base en la última
+    const out = [];
+    let cur = null, tail = [];
+    for (const r of base) {
+      const b = bucketOf(iv, r[0]);
+      if (!cur || b !== cur[0]) { cur = [b, r[1], r[2], r[3], r[4], +r[5]]; out.push(cur); tail = []; }
+      else { if (+r[2] > +cur[2]) cur[2] = r[2]; if (+r[3] < +cur[3]) cur[3] = r[3]; cur[4] = r[4]; cur[5] += +r[5]; }
+      tail.push(r);
+    }
+    for (const r of out) r[5] = String(r[5]);
+    out.tail = tail;
+    return out;
+  }
+  // Las velas de iv con la forma de fetchKlines. .full = la fuente llenó la página (hay más);
+  // .tail = velas de la base dentro de la última (solo al agregar).
+  async function fetchBars(symbol, iv, extra) {
+    const p = planOf(symbol, iv);
+    if (!p) { const e = new Error('temporalidad'); e.badIv = true; throw e; }
+    const base = await fetchKlines(symbol, p.base, extra);
+    const full = base.length >= PAGE;
+    if (!p.agg) { base.full = full; return base; }
+    const rows = aggregate(base, iv);
+    if (full && rows.length > 1) rows.shift(); // la más vieja quedó a medias
+    rows.meta = base.meta; rows.full = full;
+    return rows;
+  }
+  let aggTail = []; // velas de la base dentro de la última vela agregada, para el stream
+  function shiftFor(interval) { return ivMs(interval) < 864e5 ? TZ_SHIFT : 0; }
   function push(row, shift) {
     D.ms.push(row[0]); D.t.push(row[0] / 1000 + shift);
     D.o.push(+row[1]); D.h.push(+row[2]); D.l.push(+row[3]); D.c.push(+row[4]); D.v.push(+row[5]);
@@ -465,9 +556,10 @@
     const my = ++loadSeq;
     setStatus('wait', 'cargando');
     let rows;
-    try { rows = await fetchKlines(symbol, interval); }
+    try { rows = await fetchBars(symbol, interval); }
     catch (e) {
       if (my !== loadSeq) return false;
+      if (e.badIv) { liveStatus(); toast(`${ivLabel(interval)} no se puede armar para ${label(symbol)}.`); return false; }
       if (e.badSymbol || probe) { liveStatus(); if (!probe) toast(`No encontré ${label(symbol)}.`); return e.badSymbol ? false : null; }
       setStatus('err', 'sin conexión');
       toast('No pude traer las velas. Reintento en 5 s.');
@@ -480,7 +572,7 @@
     if (meta && meta.name) cfg.names[symbol] = meta.name;
     const tab = cfg.tabs[cfg.tab]; // una carga pedida desde otra pestaña no llega hasta aquí: cambiar de pestaña la descarta
     cfg.symbol = tab.s = symbol; cfg.interval = tab.iv = interval; save();
-    noMore = rows.length < PAGE;
+    noMore = !rows.full; aggTail = rows.tail || [];
     swapping = true;
     try { setRows(rows, interval); precision = detectPrecision(rows); present(); } finally { swapping = false; }
     resetView(false); // una escala movida a mano no sirve para otro par ni otra temporalidad
@@ -494,7 +586,7 @@
     closeText(false);
     tool = draft = sel = hov = press = grab = cfgFor = null; syncTools(); // lo que se estuviera dibujando era de otra gráfica
     applyPrecision();
-    chart.applyOptions({ timeScale: { timeVisible: IV_MS[cfg.interval] < 864e5 } });
+    chart.applyOptions({ timeScale: { timeVisible: ivMs(cfg.interval) < 864e5 } });
     renderAll();
   }
 
@@ -537,7 +629,7 @@
   function tpl() { // → { last, step, slots }: slots = a qué distancia de la última vela abre cada vela de la semana siguiente (null = una tras otra)
     const T = D.ms, n = T.length, last = T[n - 1];
     if (tplC.T === T && tplC.n === n && tplC.last === last && tplC.sym === cfg.symbol && tplC.iv === cfg.interval) return tplC;
-    const step = IV_MS[cfg.interval], have = last - T[0];
+    const step = ivMs(cfg.interval), have = last - T[0];
     let slots = null;
     if (!marketOf(cfg.symbol).ws && step < WEEK && have >= WEEK) {
       const A = [0, 1].map(() => Array.from({ length: 7 }, () => [])); // [semana][día] → velas
@@ -555,7 +647,7 @@
   function opened(c, ms) { // cuántas velas del horario abren después de la última y hasta esa hora
     const x = ms - c.last;
     if (x <= 0) return 0;
-    if (!c.slots) return Math.floor(x / c.step);
+    if (!c.slots) return countIv(c.iv, c.last, ms);
     const m = Math.ceil(x / WEEK) - 1, r = x - m * WEEK;
     let k = 0;
     while (k < c.slots.length && c.slots[k] <= r) k++;
@@ -564,7 +656,7 @@
   function futAt(k) { // apertura (ms) de la vela k-ésima después de la última; k = 0 es la siguiente
     const c = tpl(), S = c.slots && c.slots.length;
     k += c.skip;
-    return S ? c.last + Math.floor(k / S) * WEEK + c.slots[k % S] : c.last + (k + 1) * c.step;
+    return S ? c.last + Math.floor(k / S) * WEEK + c.slots[k % S] : addIv(c.iv, c.last, k + 1);
   }
   function futCount(ms) { const c = tpl(); return Math.max(0, opened(c, ms) - c.skip); } // cuántas velas futuras han abierto a esa hora
   function setFuture() {
@@ -595,9 +687,9 @@
     const tok = moreBusy = {};
     const my = gen, first = D.ms[0];
     try {
-      const rows = await fetchKlines(cfg.symbol, cfg.interval, `&endTime=${first - 1}`);
+      const rows = await fetchBars(cfg.symbol, cfg.interval, `&endTime=${first - 1}`);
       if (my !== gen) return;
-      if (rows.length < PAGE) noMore = true;
+      if (!rows.full) noMore = true;
       if (!rows.length) return;
       await chartSettled();
       if (my !== gen || D.ms[0] !== first) return; // mientras tanto cambió la historia
@@ -618,7 +710,8 @@
   // si hay velas nuevas o corregidas, se repinta. Devuelve false cuando no empatan (hueco grande).
   function applyTail(rows, startMs) { // rows = todo lo que la fuente tiene desde startMs
     const n = D.ms.length, from = D.ms.lastIndexOf(startMs);
-    if (from < 0 || rows.length >= PAGE) return false;
+    if (from < 0 || rows.full) return false;
+    if (rows.tail) aggTail = rows.tail;
     const same = (r, i) => i < n && D.ms[i] === r[0] && D.o[i] === +r[1] && D.h[i] === +r[2] && D.l[i] === +r[3] && D.c[i] === +r[4] && D.v[i] === +r[5];
     const last = rows.length - 1;
     const body = from + rows.length === n && rows.every((r, k) => k === last || same(r, from + k)); // todo igual salvo, quizá, la última
@@ -636,13 +729,15 @@
     return true;
   }
 
+  // Desde dónde se pide la cola: la penúltima vela; si se agrega, la última (cabe en una página).
+  function tailStart() { const n = D.ms.length; return D.ms[Math.max(0, n - (planOf(cfg.symbol, cfg.interval).agg ? 1 : 2))]; }
   // Rellena lo que faltó mientras el stream estuvo caído.
   async function resync() {
     const my = gen, n = D.ms.length;
     if (!n) return;
     try {
-      const start = D.ms[Math.max(0, n - 2)];
-      const rows = await fetchKlines(cfg.symbol, cfg.interval, `&startTime=${start}`);
+      const start = tailStart();
+      const rows = await fetchBars(cfg.symbol, cfg.interval, `&startTime=${start}`);
       if (my !== gen || !rows.length) return;
       if (!applyTail(rows, start)) load(cfg.symbol, cfg.interval);
     } catch { setTimeout(() => { if (my === gen) resync(); }, 5000); }
@@ -660,8 +755,8 @@
     const my = gen, n = D.ms.length;
     if (document.hidden || !n) return; // se reanuda al volver a la pestaña
     try {
-      const start = D.ms[Math.max(0, n - 2)];
-      const rows = await fetchKlines(cfg.symbol, cfg.interval, `&startTime=${start}`);
+      const start = tailStart();
+      const rows = await fetchBars(cfg.symbol, cfg.interval, `&startTime=${start}`);
       if (my !== gen) return;
       if (rows.meta) meta = rows.meta;
       if (rows.length && !applyTail(rows, start)) { load(cfg.symbol, cfg.interval); return; }
@@ -694,7 +789,8 @@
     closeWs();
     const hosts = marketOf(cfg.symbol).ws, raw = rawOf(cfg.symbol);
     if (!hosts) { pollFails = 0; pollStatus(); armPoll(meta && meta.open ? 5000 : 60000); return; }
-    const s = new WebSocket(`${hosts[wsHost % hosts.length]}/ws/${raw.toLowerCase()}@kline_${cfg.interval}`);
+    const base = planOf(cfg.symbol, cfg.interval).base;
+    const s = new WebSocket(`${hosts[wsHost % hosts.length]}/ws/${raw.toLowerCase()}@kline_${base}`);
     ws = s;
     let opened = false;
     s.onopen = () => {
@@ -706,7 +802,7 @@
       lastMsg = Date.now();
       let k;
       try { k = JSON.parse(ev.data).k; } catch { return; }
-      if (k && k.s === raw && k.i === cfg.interval) onKline(k);
+      if (k && k.s === raw && k.i === base) { if (base === cfg.interval) onKline(k); else onBaseKline(k, base); }
     };
     s.onclose = () => {
       if (ws !== s) return;
@@ -719,15 +815,35 @@
   function onKline(k) {
     const last = D.ms.length - 1;
     if (last < 0) return;
-    const step = IV_MS[cfg.interval];
     if (k.t === D.ms[last]) {
       D.o[last] = +k.o; D.h[last] = +k.h; D.l[last] = +k.l; D.c[last] = +k.c; D.v[last] = +k.v;
       schedule(false);
-    } else if (k.t === D.ms[last] + step) {
+    } else if (k.t === addIv(cfg.interval, D.ms[last], 1)) {
       push([k.t, k.o, k.h, k.l, k.c, k.v], shiftFor(cfg.interval));
       if (D.ms.length > MAX_BARS + 500) for (const key in D) D[key].splice(0, 500);
       schedule(true);
     } else if (k.t > D.ms[last]) {
+      resync();
+    }
+  }
+  // Al agregar llegan velas de la base: se funden en la última (o abren la siguiente).
+  function onBaseKline(k, base) {
+    const last = D.ms.length - 1;
+    if (last < 0) return;
+    const r = [k.t, k.o, k.h, k.l, k.c, k.v], b = bucketOf(cfg.interval, k.t), tl = aggTail[aggTail.length - 1];
+    if (b === D.ms[last]) {
+      if (tl && k.t === tl[0]) aggTail[aggTail.length - 1] = r;
+      else if (!tl || k.t === addIv(base, tl[0], 1)) aggTail.push(r);
+      else { if (k.t > tl[0]) resync(); return; }
+      const a = aggregate(aggTail, cfg.interval)[0];
+      D.o[last] = +a[1]; D.h[last] = +a[2]; D.l[last] = +a[3]; D.c[last] = +a[4]; D.v[last] = +a[5];
+      schedule(false);
+    } else if (b === addIv(cfg.interval, D.ms[last], 1) && (!tl || k.t === addIv(base, tl[0], 1))) {
+      aggTail = [r];
+      push([b, k.o, k.h, k.l, k.c, k.v], shiftFor(cfg.interval));
+      if (D.ms.length > MAX_BARS + 500) for (const key in D) D[key].splice(0, 500);
+      schedule(true);
+    } else if (b > D.ms[last]) {
       resync();
     }
   }
@@ -756,17 +872,78 @@
     $('side').hidden = !cfg.side;
     $('sideBtn').classList.toggle('on', cfg.side);
     renderSide(); syncTabs();
-    for (const b of $('ivs').children) b.classList.toggle('on', b.dataset.iv === cfg.interval);
+    renderIvs();
     $('logBtn').classList.toggle('on', cfg.log);
     syncBack();
   }
-  $('ivs').append(...INTERVALS.map(([iv, label]) => {
-    const b = mk('button', '', label); b.type = 'button'; b.dataset.iv = iv; return b;
-  }));
+  // Temporalidades: las de siempre y las guardadas, de la más corta a la más larga. La que se ve,
+  // si no es de la barra, sale punteada hasta que se guarde. "+" abre el campo para escribir otra.
+  const barIvs = () => [...new Set([...BASE_IVS, ...cfg.ivs])].sort(byLen);
+  const ivBox = $('ivBox'), ivIn = $('ivIn');
+  function renderIvs() {
+    const list = [...new Set([...barIvs(), cfg.interval])].sort(byLen);
+    $('ivs').replaceChildren(...list.map((iv) => {
+      const b = mk('button', iv === cfg.interval ? 'on' : '', ivLabel(iv)); b.type = 'button'; b.dataset.iv = iv;
+      if (!barIvs().includes(iv)) { b.classList.add('tmp'); b.title = 'Sin guardar: "+" para dejarla en la barra'; }
+      return b;
+    }));
+    $('ivAdd').classList.toggle('on', !ivBox.hidden);
+    const nav = $('ivs'), on = nav.querySelector('.on'); // si la fila se desliza, la que se ve queda a la vista
+    if (on && nav.scrollWidth > nav.clientWidth) {
+      const l = on.offsetLeft - nav.offsetLeft, r = l + on.offsetWidth;
+      if (l < nav.scrollLeft) nav.scrollLeft = l; else if (r > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = r - nav.clientWidth;
+    }
+    syncIvBox();
+  }
+  function syncIvBox() {
+    if (ivBox.hidden) return;
+    const iv = cfg.interval, mine = cfg.ivs.includes(iv), sv = $('ivSave');
+    sv.hidden = BASE_IVS.includes(iv);
+    sv.textContent = mine ? `Quitar ${ivLabel(iv)} de la barra` : `Guardar ${ivLabel(iv)} en la barra`;
+    sv.dataset.act = mine ? 'drop' : 'keep';
+    $('ivSaved').replaceChildren(...cfg.ivs.slice().sort(byLen).map((x) => {
+      const c = mk('span', 'chip'), go = mk('button', x === iv ? 'on' : '', ivLabel(x)), del = mk('button', 'del', '×');
+      go.type = del.type = 'button'; go.dataset.iv = del.dataset.drop = x; del.title = `Quitar ${ivLabel(x)} de la barra`;
+      c.append(go, del); return c;
+    }));
+    $('ivSavedRow').hidden = !cfg.ivs.length;
+  }
+  function openIvBox(on) {
+    ivBox.hidden = !on;
+    if (on) {
+      const r = $('ivAdd').getBoundingClientRect();
+      ivBox.style.top = `${r.bottom + 4}px`;
+      ivBox.style.left = `${Math.max(4, Math.min(r.left, innerWidth - 240))}px`;
+      ivIn.value = ''; ivIn.focus();
+    }
+    renderIvs(); syncBack();
+  }
+  function setIvs(list) { cfg.ivs = list.slice(0, 12); save(); renderIvs(); }
+  $('ivAdd').addEventListener('click', () => openIvBox(ivBox.hidden));
   $('ivs').addEventListener('click', (e) => {
     const iv = e.target.dataset.iv;
     if (iv && iv !== cfg.interval) load(cfg.symbol, iv);
   });
+  $('ivForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const iv = parseIv(ivIn.value);
+    if (!iv) { toast('Escribe un número y su unidad: 45m, 2h, 3D, 2S, 6M, 2A.'); return; }
+    if (!planOf(cfg.symbol, iv)) { toast(`${ivLabel(iv)} no se puede armar para ${label(cfg.symbol)}.`); return; }
+    ivIn.value = ''; ivIn.blur();
+    if (iv !== cfg.interval) load(cfg.symbol, iv);
+  });
+  ivIn.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); openIvBox(false); } });
+  ivBox.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.id === 'ivSave') {
+      const iv = cfg.interval, keep = b.dataset.act === 'keep';
+      setIvs(keep ? [...cfg.ivs, iv] : cfg.ivs.filter((x) => x !== iv));
+      if (keep) openIvBox(false);
+    } else if (b.dataset.drop) setIvs(cfg.ivs.filter((x) => x !== b.dataset.drop));
+    else if (b.dataset.iv && b.dataset.iv !== cfg.interval) load(cfg.symbol, b.dataset.iv);
+  });
+  addEventListener('pointerdown', (e) => { if (!ivBox.hidden && !ivBox.contains(e.target) && e.target.id !== 'ivAdd') openIvBox(false); });
   $('fav').addEventListener('click', () => { // ☆: mete o saca de la lista el símbolo que se está viendo
     if (inList(cfg.symbol)) dropFromLists(cfg.symbol);
     else { const l = homeSection(cfg.symbol); l.items.push(cfg.symbol); l.open = true; }
@@ -797,6 +974,7 @@
   addEventListener('keydown', (e) => {
     if (!menuEl.hidden) { closeMenu(); if (e.key === 'Escape') return; }
     if (e.key === 'Escape') {
+      if (!ivBox.hidden) { openIvBox(false); return; }
       if (editing) closeText(false); else if (tool) arm(null); else if (cfgFor) { cfgFor = null; syncTools(); } else select(null);
       $('cfg').hidden = true; $('cfgBtn').classList.remove('on'); symIn.blur(); syncBack(); return;
     }
@@ -1176,16 +1354,16 @@
   const rgba = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)}, ${a})`;
 
   function logicalOf(sec) { // índice de la vela que contiene esa hora; hacia atrás se extrapola y hacia adelante se cuenta como en "El futuro"
-    const T = D.ms, n = T.length, ms = sec * 1000, step = IV_MS[cfg.interval];
+    const T = D.ms, n = T.length, ms = sec * 1000;
     if (ms >= T[n - 1]) return n - 1 + futCount(ms);
-    if (ms < T[0]) return Math.floor((ms - T[0]) / step);
+    if (ms < T[0]) return countIv(cfg.interval, T[0], ms);
     let lo = 0, hi = n - 1;
     while (lo < hi) { const m = (lo + hi + 1) >> 1; if (T[m] <= ms) lo = m; else hi = m - 1; }
     return lo;
   }
   function secOf(i) {
-    const T = D.ms, n = T.length, step = IV_MS[cfg.interval];
-    return (i < 0 ? T[0] + i * step : i >= n ? futAt(i - n) : T[i]) / 1000;
+    const T = D.ms, n = T.length;
+    return (i < 0 ? addIv(cfg.interval, T[0], i) : i >= n ? futAt(i - n) : T[i]) / 1000;
   }
   function span(sec) { // duración legible: 45 min, 5 h 30 min, 12 d 4 h
     const m = Math.round(sec / 60), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60), mi = m % 60;
@@ -1526,8 +1704,6 @@
   // escrito) queda en cfg.drawDef y es como nace el siguiente de su clase.
   const dcEl = $('drawCfg');
   const KIND = { line: 'Línea', hline: 'Línea horizontal', rect: 'Rectángulo', text: 'Texto', rule: 'Regla', ret: 'Retroceso de Fibonacci', phy: 'PHY', long: 'Posición larga', short: 'Posición corta' };
-  const ALL_IVS = INTERVALS.map((x) => x[0]);
-  $('dcIvs').append(...INTERVALS.map(([iv, text]) => { const b = mk('button', '', text); b.type = 'button'; b.dataset.iv = iv; return b; }));
   function syncDrawCfg() {
     if (!sel) cfgFor = null; else if (cfgFor) cfgFor = sel; // abiertas, siguen a la selección
     dcEl.hidden = !cfgFor;
@@ -1535,7 +1711,9 @@
     $('dcTitle').textContent = KIND[sel.k];
     dcEl.dataset.kind = sel.k;
     for (const r of dcEl.querySelectorAll('[data-for]')) r.hidden = !r.dataset.for.split(' ').includes(sel.k); // cada clase, sus opciones
-    for (const b of $('dcIvs').children) b.classList.toggle('on', !sel.ivs || sel.ivs.includes(b.dataset.iv));
+    $('dcIvs').replaceChildren(...[...new Set([...barIvs(), ...(sel.ivs || [])])].sort(byLen).map((iv) => {
+      const b = mk('button', !sel.ivs || sel.ivs.includes(iv) ? 'on' : '', ivLabel(iv)); b.type = 'button'; b.dataset.iv = iv; return b;
+    }));
     for (const f of dcEl.querySelectorAll('[data-o]')) {
       const v = sel[f.dataset.o];
       if (f.type === 'checkbox') f.checked = !!v;
@@ -1546,9 +1724,9 @@
     const b = e.target.closest('button');
     if (!b || !sel) return;
     if (!b.dataset.iv) { cfgFor = null; syncTools(); return; } // cerrar
-    const on = new Set(sel.ivs || ALL_IVS); // en qué temporalidades se ve: al menos en una
+    const all = barIvs(), on = new Set(sel.ivs || all); // en qué temporalidades se ve: al menos en una
     if (!on.delete(b.dataset.iv)) on.add(b.dataset.iv); else if (!on.size) return;
-    if (on.size === ALL_IVS.length) delete sel.ivs; else sel.ivs = ALL_IVS.filter((iv) => on.has(iv));
+    if (all.every((iv) => on.has(iv)) && on.size === all.length) delete sel.ivs; else sel.ivs = [...on].sort(byLen);
     save(); syncTools();
   });
   dcEl.addEventListener('input', (e) => {
@@ -1790,7 +1968,7 @@
     syncBack();
   });
   $('resetBtn').addEventListener('click', () => {
-    const keep = { symbol: cfg.symbol, interval: cfg.interval, tabs: cfg.tabs, tab: cfg.tab, lists: cfg.lists, side: cfg.side, names: cfg.names, draws: cfg.draws, v: cfg.v };
+    const keep = { symbol: cfg.symbol, interval: cfg.interval, tabs: cfg.tabs, tab: cfg.tab, lists: cfg.lists, side: cfg.side, names: cfg.names, draws: cfg.draws, ivs: cfg.ivs, v: cfg.v };
     cfg = Object.assign(clone(DEFAULTS), keep);
     save(); applyCfg();
   });
@@ -1803,7 +1981,7 @@
   const touchUi = matchMedia('(pointer: coarse)');
   let backArmed = !!(history.state && history.state.velas); // hay una entrada nuestra en el historial
   let backing = false;                                      // la estamos retirando nosotros
-  const overlayOpen = () => !menuEl.hidden || !!tool || !!cfgFor || !cfgEl.hidden || (narrow.matches && cfg.side);
+  const overlayOpen = () => !ivBox.hidden || !menuEl.hidden || !!tool || !!cfgFor || !cfgEl.hidden || (narrow.matches && cfg.side);
   function syncBack() {
     if (!touchUi.matches || backing) return;
     const open = overlayOpen();
@@ -1817,7 +1995,8 @@
     if (backing) { backing = false; syncBack(); return; }
     if (!backArmed) return;
     backArmed = false;
-    if (!menuEl.hidden) hideMenu();
+    if (!ivBox.hidden) { ivBox.hidden = true; renderIvs(); }
+    else if (!menuEl.hidden) hideMenu();
     else if (tool) arm(null);
     else if (cfgFor) { cfgFor = null; syncTools(); }
     else if (!cfgEl.hidden) { cfgEl.hidden = true; $('cfgBtn').classList.remove('on'); }

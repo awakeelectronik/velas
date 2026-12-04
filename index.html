@@ -65,7 +65,7 @@
 
   #bar {
     display: flex; align-items: center; gap: 4px; padding: 5px 8px;
-    border-bottom: 1px solid var(--line); background: var(--panel); min-height: 36px;
+    border-bottom: 1px solid var(--line); background: var(--panel); min-height: 36px; overflow-x: clip;
   }
   #sym {
     width: 124px; padding: 4px 7px; border-radius: 4px; border: 1px solid var(--line);
@@ -79,9 +79,25 @@
   #mkt:hover { color: var(--text); background: #1a212c; }
   #mkt option, #mkt optgroup { color: var(--text); background: var(--panel); }
   #fav.on { color: var(--warn); background: none; border-color: transparent; }
-  #ivs { display: flex; gap: 1px; }
+  #ivs { display: flex; gap: 1px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  #ivs::-webkit-scrollbar { display: none; }
+  #ivs button.tmp { border: 1px dashed #3a4656; }
+  #ivAdd { flex: none; font-size: 14px; line-height: 1; }
+  #ivBox { /* otra temporalidad: escribirla, verla y guardarla en la barra */
+    position: fixed; z-index: 30; width: 236px; padding: 8px; display: flex; flex-direction: column; gap: 6px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
+  }
+  #ivForm { display: flex; gap: 4px; }
+  #ivIn { flex: 1; min-width: 0; padding: 4px 7px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; }
+  #ivForm button, #ivSave { border-color: var(--line); }
+  #ivSave { color: var(--text); }
+  #ivBox .hint { color: var(--muted); font-size: 11px; }
+  #ivSavedRow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--muted); }
+  #ivBox .chip { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; }
+  #ivBox .chip button { padding: 2px 6px; border: 0; }
+  #ivBox .chip .del { padding: 2px 5px; }
   .sep { width: 1px; align-self: stretch; margin: 2px 5px; background: var(--line); flex: none; }
-  .grow { flex: 1; }
+  .grow { flex: 1; min-width: 6px; } /* deja aire: si falta ancho, se encogen las temporalidades (se desplazan) */
   #status { color: var(--muted); display: flex; align-items: center; gap: 5px; margin-right: 4px; white-space: nowrap; }
   #status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
   #status.live::before { background: var(--up); }
@@ -89,7 +105,7 @@
   #status.err::before { background: var(--down); }
 
   #work { flex: 1; min-height: 0; display: flex; position: relative; }
-  #chart { flex: 1; min-width: 0; position: relative; }
+  #chart { flex: 1; min-width: 0; position: relative; isolation: isolate; } /* los separadores de paneles (z-index 50) no tapan menús ni el cajón */
 
   #side {
     flex: none; width: 196px; display: flex; flex-direction: column;
@@ -196,7 +212,7 @@
   }
   @media (pointer: coarse) {
     button, #mkt { min-height: 32px; min-width: 32px; }
-    #sym, .inl, .pop input[type=number], .pop input[type=text], #drawText, .pop select { font-size: 16px; } /* menos de 16 px hace que iOS amplíe al enfocar */
+    #sym, #ivIn, .inl, .pop input[type=number], .pop input[type=text], #drawText, .pop select { font-size: 16px; } /* menos de 16 px hace que iOS amplíe al enfocar */
     #sym { min-height: 32px; }
     .it { height: 36px; }
     .hd { min-height: 34px; }
@@ -231,8 +247,9 @@
     #status { font-size: 0; gap: 0; margin: 0 2px; } /* queda solo el punto de color */
     #cfgBtn { font-size: 0; }
     #cfgBtn::before { content: "⚙"; font-size: 15px; }
-    #ivs { order: 10; flex: 1; justify-content: space-between; }
-    #ivs button { flex: 1; padding-left: 0; padding-right: 0; }
+    #ivs { order: 10; flex: 1 1 0; min-width: calc(100% - 120px); justify-content: space-between; } /* con ↺ y log al lado; si no caben, se deslizan */
+    #ivs button { flex: 1 0 auto; padding-left: 0; padding-right: 0; }
+    #ivAdd { order: 10; }
     #viewBtn, #logBtn { order: 11; }
     #side {
       position: absolute; top: 0; right: 0; bottom: 0; z-index: 8; width: min(82vw, 300px);
@@ -325,6 +342,13 @@
   </select>
   <span class="sep"></span>
   <nav id="ivs" aria-label="Temporalidad"></nav>
+  <button id="ivAdd" type="button" title="Otra temporalidad" aria-label="Otra temporalidad">+</button>
+  <div id="ivBox" role="dialog" aria-label="Otra temporalidad" hidden>
+    <form id="ivForm"><input id="ivIn" type="text" placeholder="45m, 2h, 3D, 6M…" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="10" enterkeyhint="go"><button type="submit">Ver</button></form>
+    <div class="hint">m minuto · h hora · D día · S semana · M mes · A año</div>
+    <button id="ivSave" type="button" hidden></button>
+    <div id="ivSavedRow" hidden>Guardadas: <span id="ivSaved"></span></div>
+  </div>
   <span class="grow"></span>
   <span id="status" class="wait">cargando</span>
   <button id="viewBtn" type="button" title="Reiniciar vista: escalas, zoom y paneles (tecla R)">↺</button>

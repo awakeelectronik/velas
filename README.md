@@ -123,7 +123,7 @@ en dos columnas. Instalada, abre también sin red (la app; las velas necesitan c
   contra el paquete `technicalindicators`, sobre 1000 velas reales guardadas en `fixture.json`.
 - `test/ui/`: la interfaz, manejando un Chromium sin ventana (necesita `/usr/bin/chromium` y red;
   no se publican). `node test/ui/escritorio.mjs` (mouse y teclado), `telefono.mjs` (táctil, 360x800
-  y 412x915, vertical y apaisado) , `posicion.mjs` (posición larga y corta con el dedo) e `instalable.mjs` (manifiesto, íconos, service worker y abrir sin
+  y 412x915, vertical y apaisado), `temporalidades.mjs` (mes, año y las escritas a mano, armadas sumando velas), `posicion.mjs` (posición larga y corta con el dedo) e `instalable.mjs` (manifiesto, íconos, service worker y abrir sin
   red; sirve la carpeta en localhost:8765) e `instalar.mjs` (la página de instalación). Con `VELAS_URL=https://velas.micapi.com/app/` prueban el
   sitio publicado. `landing.mjs` prueba la landing (con `VELAS_LANDING_URL=https://velas.micapi.com/`,
   la publicada). `ver.mjs` deja capturas del teléfono en `~/.cache/velas-ui/shots/`.
