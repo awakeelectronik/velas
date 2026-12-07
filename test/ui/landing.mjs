@@ -137,7 +137,19 @@ try {
   // ---- el relevo: quien tenía la app instalada en esta dirección termina viendo la landing ----
   if (!remote) {
     const prof = path.join(TMP, 'prof-relevo-' + process.pid);
-    const sirve = (dir) => spawn('python3', ['-m', 'http.server', '8769', '--bind', '127.0.0.1'], { cwd: dir, stdio: 'ignore' });
+    // Sirve como nginx en producción (Cache-Control no-cache) y sin el 304 por fecha de http.server: ese
+    // responde «sin cambios» a todo If-Modified-Since igual o posterior al archivo, y como la app y la
+    // landing comparten «/», si el index.html de la app era más nuevo el navegador se quedaba con ella.
+    const NGINX = `import http.server as h
+class H(h.SimpleHTTPRequestHandler):
+    def send_head(self):
+        del self.headers['If-Modified-Since']
+        return super().send_head()
+    def end_headers(self):
+        self.send_header('Cache-Control', 'no-cache')
+        super().end_headers()
+h.ThreadingHTTPServer(('127.0.0.1', 8769), H).serve_forever()`;
+    const sirve = (dir) => spawn('python3', ['-c', NGINX], { cwd: dir, stdio: 'ignore' });
     let viejo = sirve(ROOT); await new Promise((r) => setTimeout(r, 900));
     try {
       b = await launch('http://localhost:8769/', { port: 9482, args: MOUSE, profile: prof });
