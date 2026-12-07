@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   // Tiendas: mientras estén vacías se ve «en revisión». Al publicar, pegar aquí la dirección de la ficha.
-  const TIENDAS = { windows: '', android: '' };
+  const TIENDAS = { windows: 'https://apps.microsoft.com/detail/9N6BXXMV1015', android: 'https://play.google.com/store/apps/details?id=com.micapi.velas' };
   const $ = (id) => document.getElementById(id);
   if (TIENDAS.windows) { $('tiendaWin').href = TIENDAS.windows; $('tiendaWin').hidden = false; $('revWin').hidden = true; }
   if (TIENDAS.android) { $('tiendaAnd').href = TIENDAS.android; $('tiendaAnd').hidden = false; $('revAnd').hidden = true; }
