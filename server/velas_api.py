@@ -435,8 +435,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(data)))
         self.send_header('Access-Control-Allow-Origin', '*')  # la versión de escritorio corre desde file://
         self.send_header('Cache-Control', cache)
-        self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):  # quien preguntó ya se fue (siguió tecleando)
+            self.close_connection = True
 
     def _search(self, qs):
         try:

@@ -668,7 +668,8 @@
     sugHide();
     // Una acción igual a lo escrito solo es segura con el catálogo de Binance a la vista: la cripto va primero.
     if (top && (s.moved || (!top.tier && (!top.g || (top.g === 1 && cat.spot.length))))) return openId(top.id);
-    return openSymbol(text, s && (async () => { await ask(text); const r = rank(text)[0]; return r ? r.id : null; }));
+    // La mejor sugerencia, con lo que la bolsa alcance a contestar en 2,5 s.
+    return openSymbol(text, s && (async () => { await Promise.race([ask(text), new Promise((go) => setTimeout(go, 2500))]); const r = rank(text)[0]; return r ? r.id : null; }));
   }
 
   // ---------- El futuro ----------
@@ -1118,7 +1119,7 @@
     const q = parseQ(text)[0].toLowerCase();
     if (known(text)) return Promise.resolve();
     if (!asking.has(q)) {
-      asking.set(q, fetch(`${API}/search?q=${encodeURIComponent(q)}`, AbortSignal.timeout ? { signal: AbortSignal.timeout(2500) } : {})
+      asking.set(q, fetch(`${API}/search?q=${encodeURIComponent(q)}`, AbortSignal.timeout ? { signal: AbortSignal.timeout(6000) } : {}) // una respuesta lenta todavía sirve: la lista se completa al llegar
         .then((r) => (r.ok ? r.json() : null))
         .then((j) => { if (j && Array.isArray(j.rows)) { if (found.size > 300) found.clear(); found.set(q, j.rows); } })
         .catch(() => { /* sin red o sin respuesta: queda lo que la app ya sabe */ })
