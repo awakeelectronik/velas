@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Velas API: velas de la bolsa (Yahoo Finance) con la forma de las de Binance.
+"""Velas API: velas de la bolsa (Yahoo Finance) con la forma de las de Binance, y su buscador.
 
     GET /klines?symbol=AAPL&interval=1h&limit=1000[&startTime=ms][&endTime=ms]
     → {"rows": [[aperturaMs, "o", "h", "l", "c", "v"], …], "meta": {name, exchange, currency, open, at}}
+    GET /search?q=appl
+    → {"rows": [["AAPL", "Apple Inc.", "NASDAQ", "EQUITY"], …]}   (símbolo, nombre, bolsa, clase)
 
 Solo biblioteca estándar. Escucha en 127.0.0.1 detrás de nginx. No es un proxy abierto: solo habla
-con el endpoint de gráficas de Yahoo, con símbolo e intervalo validados, y guarda las series en
-memoria para no repetir la consulta en cada refresco.
+con el endpoint de gráficas de Yahoo y con su buscador de símbolos, con la entrada validada, y
+guarda en memoria las series y las búsquedas para no repetir la consulta.
 """
 import argparse
 import calendar
@@ -53,6 +55,11 @@ ALIASES = {
     'EURUSD': 'EURUSD=X', 'GBPUSD': 'GBPUSD=X', 'USDJPY': 'JPY=X', 'USDCOP': 'COP=X', 'USDMXN': 'MXN=X', 'USDBRL': 'BRL=X',
 }
 SYMBOL_RE = re.compile(r'^[A-Z0-9^][A-Z0-9^=.\-]{0,19}$')
+# Al revés, para el buscador: el símbolo de Yahoo → el nombre con que la app lo conoce (el primero de
+# la tabla), para que GC=F y GOLD no queden como dos símbolos distintos con sus propios dibujos.
+CANON = {}
+for _alias, _symbol in ALIASES.items():
+    CANON.setdefault(_symbol, _alias)
 
 FULL_TTL = 6 * 3600   # la historia se vuelve a pedir entera cada tanto (splits, correcciones)
 LIVE_TTL = 3          # con el mercado abierto, la cola se refresca como mucho cada 3 s
@@ -60,6 +67,11 @@ IDLE_TTL = 60         # con el mercado cerrado, cada minuto
 MISS_TTL = 600        # un símbolo que no existe no se vuelve a preguntar en 10 minutos
 MAX_SERIES = 48       # series en memoria (cada una ≤ ~250 KB)
 MAX_LIMIT = 1000
+SEARCH_TTL = 24 * 3600  # lo que Yahoo contesta a una búsqueda sirve un día
+MAX_SEARCHES = 4000     # búsquedas en memoria (cada una < 1 KB)
+MAX_QUERY = 40
+# Lo que la app sabe graficar. Fuera quedan las opciones y lo que Yahoo no clasifica.
+SEARCH_TYPES = ('EQUITY', 'ETF', 'INDEX', 'FUTURE', 'CURRENCY', 'CRYPTOCURRENCY', 'MUTUALFUND')
 
 # Futuros de CME, COMEX y NYMEX (índices, metales, energía). Yahoo les pone por sesión el día entero;
 # la de verdad (Globex) va del domingo 18:00 al viernes 17:00 de Nueva York, con pausa diaria de 17 a 18.
@@ -97,16 +109,12 @@ _pace = threading.Lock()
 _last_call = [0.0]
 
 
-def fetch_chart(symbol, yinterval, query, now=None):
-    """Una respuesta del endpoint de gráficas. `query` es 'range=…' o 'years=N'."""
-    now = now or time.time()
-    if query.startswith('years='):
-        years = int(query[6:])
-        query = 'period1=%d&period2=%d' % (now - years * 365 * DAY, now + DAY)
-    path = '/v8/finance/chart/%s?interval=%s&%s&includePrePost=false' % (urllib.parse.quote(symbol, safe=''), yinterval, query)
+def yahoo(path, pick):
+    """GET a Yahoo, por turno y sin pasar de ~5 consultas por segundo en total. `pick` saca del JSON lo
+    que interesa: si la respuesta no trae esa forma se prueba el otro host. Lanza NotFound o Upstream."""
     err = None
     with _gate:
-        with _pace:  # como mucho ~5 consultas por segundo en total
+        with _pace:
             wait = _last_call[0] + 0.2 - time.time()
             if wait > 0:
                 time.sleep(wait)
@@ -118,19 +126,95 @@ def fetch_chart(symbol, yinterval, query, now=None):
                     raw = r.read()
                     if r.headers.get('Content-Encoding') == 'gzip':
                         raw = gzip.decompress(raw)
-                res = json.loads(raw)['chart']['result']
-                if not res:
-                    raise NotFound(symbol)
-                return res[0]
+                return pick(json.loads(raw))
             except urllib.error.HTTPError as e:
                 if e.code in (400, 404, 422):
-                    raise NotFound(symbol)
+                    raise NotFound(path)
                 err = 'HTTP %d' % e.code
-            except NotFound:
-                raise
             except Exception as e:  # red, JSON roto
                 err = type(e).__name__
     raise Upstream(err or 'sin respuesta')
+
+
+def fetch_chart(symbol, yinterval, query, now=None):
+    """Una respuesta del endpoint de gráficas. `query` es 'range=…' o 'years=N'."""
+    now = now or time.time()
+    if query.startswith('years='):
+        years = int(query[6:])
+        query = 'period1=%d&period2=%d' % (now - years * 365 * DAY, now + DAY)
+    path = '/v8/finance/chart/%s?interval=%s&%s&includePrePost=false' % (urllib.parse.quote(symbol, safe=''), yinterval, query)
+    res = yahoo(path, lambda j: j['chart']['result'])
+    if not res:
+        raise NotFound(symbol)
+    return res[0]
+
+
+_search_gate = threading.BoundedSemaphore(2)  # búsquedas a la vez; la tercera no hace fila
+
+
+def fetch_search(q):
+    """Lo que el buscador de Yahoo conoce por símbolo o por nombre, en su orden. Las búsquedas
+    comparten con las velas el turno de Yahoo: con dos en curso la siguiente falla de una vez (la app
+    se queda con lo que ya sabe) en vez de encolarse delante de las velas."""
+    if not _search_gate.acquire(blocking=False):
+        raise Upstream('búsquedas ocupadas')
+    try:
+        path = '/v1/finance/search?q=%s&quotesCount=10&newsCount=0&listsCount=0&enableFuzzyQuery=false' % urllib.parse.quote(q, safe='')
+        return yahoo(path, lambda j: j['quotes'])
+    finally:
+        _search_gate.release()
+
+
+def _text(v, n):
+    return ' '.join(v.split())[:n] if isinstance(v, str) else ''
+
+
+def parse_search(quotes):
+    """Respuesta del buscador → [[símbolo, nombre, bolsa, clase]], solo lo que la app puede abrir.
+    Fuera queda lo que se llama igual que un alias (la acción ES, Eversource, se pediría como ES y eso
+    es el futuro del S&P): la app no tiene cómo nombrarla sin abrir otra cosa."""
+    rows = []
+    for x in quotes if isinstance(quotes, list) else []:
+        if not isinstance(x, dict):
+            continue
+        sym, kind = x.get('symbol'), x.get('quoteType')
+        if not isinstance(sym, str) or kind not in SEARCH_TYPES or not SYMBOL_RE.match(sym):
+            continue
+        if ALIASES.get(sym, sym) != sym:
+            continue
+        rows.append([CANON.get(sym, sym), _text(x.get('longname'), 60) or _text(x.get('shortname'), 60), _text(x.get('exchDisp'), 30), kind])
+    return rows
+
+
+class Searches:
+    """Búsquedas ya hechas. Lo que se escribe letra a letra se repite mucho entre usuarios."""
+
+    def __init__(self, fetch=fetch_search, clock=time.time):
+        self.fetch, self.clock = fetch, clock
+        self.hits = OrderedDict()  # consulta → (vence, filas)
+        self.lock = threading.Lock()
+
+    def get(self, text):
+        """Las filas de esa consulta. Lanza ValueError si no es una consulta, o Upstream."""
+        q = ' '.join((text or '').lower().split())
+        if not q or len(q) > MAX_QUERY or not q.isprintable():
+            raise ValueError('q')
+        now = self.clock()
+        with self.lock:
+            hit = self.hits.get(q)
+            if hit and hit[0] > now:
+                self.hits.move_to_end(q)
+                return hit[1]
+        try:
+            rows = parse_search(self.fetch(q))
+        except NotFound:  # Yahoo rechazó la consulta: no hay nada con eso
+            rows = []
+        with self.lock:
+            self.hits[q] = (now + SEARCH_TTL, rows)
+            self.hits.move_to_end(q)
+            while len(self.hits) > MAX_SEARCHES:
+                self.hits.popitem(last=False)
+        return rows
 
 
 def parse_chart(res, interval):
@@ -323,6 +407,7 @@ def klines(s, limit, start_ms=None, end_ms=None, now=None):
 
 # ---------- HTTP ----------
 STORE = Store()
+SEARCHES = Searches()
 
 
 def _int(qs, name, lo, hi, default=None):
@@ -341,23 +426,35 @@ class Handler(BaseHTTPRequestHandler):
     sys_version = ''
     timeout = 30  # una conexión muda no retiene su hilo
 
-    def _send(self, code, body):
+    def _send(self, code, body, cache='no-store'):
         data = json.dumps(body, separators=(',', ':')).encode()
         self.send_response(code)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(data)))
         self.send_header('Access-Control-Allow-Origin', '*')  # la versión de escritorio corre desde file://
-        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Cache-Control', cache)
         self.end_headers()
         self.wfile.write(data)
+
+    def _search(self, qs):
+        try:
+            rows = SEARCHES.get(qs.get('q', [''])[0])
+        except ValueError:
+            return self._send(400, {'code': -1100, 'msg': 'Illegal parameters.'})
+        except Upstream as e:
+            print('yahoo: búsqueda %s' % e, file=sys.stderr, flush=True)
+            return self._send(502, {'code': 502, 'msg': 'Upstream error.'})
+        self._send(200, {'rows': rows}, 'public, max-age=3600')  # el navegador tampoco repite la consulta
 
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
         if url.path == '/health':
             return self._send(200, {'ok': True, 'series': len(STORE.series)})
+        qs = urllib.parse.parse_qs(url.query)
+        if url.path == '/search':
+            return self._search(qs)
         if url.path != '/klines':
             return self._send(404, {'code': 404, 'msg': 'Not found.'})
-        qs = urllib.parse.parse_qs(url.query)
         try:
             symbol = resolve(qs.get('symbol', [''])[0])
             interval = qs.get('interval', [''])[0]

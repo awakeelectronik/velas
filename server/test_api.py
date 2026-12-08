@@ -189,5 +189,95 @@ class Cache(unittest.TestCase):
         self.assertEqual(out['meta'], {'name': 'Apple Inc.', 'exchange': 'NasdaqGS', 'currency': 'USD', 'open': True, 'at': (T0 + 600) * 1000})
 
 
+QUOTES = [
+    {'symbol': 'AAPL', 'shortname': 'Apple Inc.', 'longname': 'Apple  Inc.', 'exchDisp': 'NASDAQ', 'quoteType': 'EQUITY'},
+    {'symbol': 'BTC-USD', 'shortname': 'Bitcoin USD', 'exchDisp': 'CCC', 'quoteType': 'CRYPTOCURRENCY'},
+    {'symbol': 'ES=F', 'shortname': 'E-Mini S&P 500 Dec 26', 'longname': None, 'exchDisp': 'Chicago Mercantile Exchange', 'quoteType': 'FUTURE'},
+    {'symbol': 'RKLB281215C00145000', 'shortname': 'RKLB Dec 2028 145.000 call', 'exchDisp': 'OPR', 'quoteType': 'OPTION'},
+    {'symbol': 'A/B', 'shortname': 'símbolo que la app no sabría pedir', 'quoteType': 'EQUITY'},
+    {'shortname': 'sin símbolo', 'quoteType': 'EQUITY'},
+]
+
+
+class Search(unittest.TestCase):
+    def setUp(self):
+        self.now, self.calls, self.fail = 1000.0, [], None
+
+        def fetch(q):
+            self.calls.append(q)
+            if self.fail:
+                raise self.fail
+            return QUOTES
+
+        self.s = api.Searches(fetch=fetch, clock=lambda: self.now)
+
+    def test_solo_lo_que_la_app_puede_abrir(self):
+        self.assertEqual(api.parse_search(QUOTES), [
+            ['AAPL', 'Apple Inc.', 'NASDAQ', 'EQUITY'],
+            ['BTC-USD', 'Bitcoin USD', 'CCC', 'CRYPTOCURRENCY'],
+            ['SPX', 'E-Mini S&P 500 Dec 26', 'Chicago Mercantile Exchange', 'FUTURE'],  # con el nombre que usa la app
+        ])
+        for sym, alias in (('GC=F', 'GOLD'), ('^GSPC', 'GSPC'), ('COP=X', 'USDCOP'), ('BRK-B', 'BRKB'), ('^TNX', 'US10Y')):
+            self.assertEqual(api.parse_search([{'symbol': sym, 'quoteType': 'INDEX'}])[0][0], alias)
+            self.assertEqual(api.resolve(alias), sym)  # y ese nombre vuelve al mismo símbolo
+        self.assertEqual(api.parse_search(None), [])
+
+    def test_lo_que_se_llama_como_un_alias_no_se_ofrece(self):
+        # la acción ES (Eversource) se pediría como ES, que es el futuro del S&P; WTI (W&T Offshore), el petróleo
+        q = [{'symbol': 'ES', 'longname': 'Eversource Energy', 'exchDisp': 'NYSE', 'quoteType': 'EQUITY'},
+             {'symbol': 'WTI', 'longname': 'W&T Offshore, Inc.', 'exchDisp': 'NYSE', 'quoteType': 'EQUITY'},
+             {'symbol': 'ESS', 'longname': 'Essex Property Trust', 'exchDisp': 'NYSE', 'quoteType': 'EQUITY'}]
+        self.assertEqual([r[0] for r in api.parse_search(q)], ['ESS'])
+        for row in api.parse_search(QUOTES + q):  # todo lo que se ofrece se abre como lo que dice ser
+            self.assertIn(api.resolve(row[0]), (row[0], api.ALIASES.get(row[0])))
+
+    def test_respuesta_rara_no_rompe(self):
+        raros = [None, 'x', 7, {'symbol': 5, 'quoteType': 'EQUITY'}, {'symbol': 'OK', 'quoteType': 'EQUITY', 'longname': 9, 'shortname': ['a'], 'exchDisp': 3.5}]
+        self.assertEqual(api.parse_search(raros), [['OK', '', '', 'EQUITY']])
+        self.assertEqual(api.parse_search({'quotes': 1}), [])
+
+    def test_las_busquedas_no_hacen_fila(self):
+        self.assertTrue(api._search_gate.acquire(blocking=False))
+        self.assertTrue(api._search_gate.acquire(blocking=False))
+        try:
+            with self.assertRaises(api.Upstream):   # dos en curso: la tercera falla de una vez, sin llamar a Yahoo
+                api.fetch_search('appl')
+        finally:
+            api._search_gate.release()
+            api._search_gate.release()
+
+    def test_la_misma_consulta_no_se_repite_en_un_dia(self):
+        rows = self.s.get('appl')
+        self.assertEqual(rows[0][0], 'AAPL')
+        self.s.get('  APPL ')                        # mayúsculas y espacios: la misma consulta
+        self.assertEqual(self.calls, ['appl'])
+        self.now += api.SEARCH_TTL + 1
+        self.s.get('appl')
+        self.assertEqual(self.calls, ['appl', 'appl'])
+
+    def test_consulta_invalida(self):
+        for bad in ('', '   ', 'x' * 41, 'a\x00b', None):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                self.s.get(bad)
+        self.assertEqual(self.calls, [])
+
+    def test_si_yahoo_falla_no_se_guarda(self):
+        self.fail = api.Upstream('HTTP 500')
+        with self.assertRaises(api.Upstream):
+            self.s.get('appl')
+        self.fail = None
+        self.assertEqual(len(self.s.get('appl')), 3)
+        self.fail = api.NotFound('x')                # consulta que Yahoo rechaza: nada, y se recuerda
+        self.assertEqual(self.s.get('%%'), [])
+        self.assertEqual(self.s.get('%%'), [])
+        self.assertEqual(self.calls, ['appl', 'appl', '%%'])
+
+    def test_techo_de_memoria(self):
+        for i in range(api.MAX_SEARCHES + 50):
+            self.s.get('q%d' % i)
+        self.assertEqual(len(self.s.hits), api.MAX_SEARCHES)
+        self.assertNotIn('q0', self.s.hits)
+
+
 if __name__ == '__main__':
     unittest.main()

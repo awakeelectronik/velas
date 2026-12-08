@@ -62,6 +62,18 @@
     box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
   }
   #menu button { display: block; width: 100%; padding: 5px 10px; text-align: left; color: var(--text); }
+  #sug { /* lo que coincide con lo que se va escribiendo en un campo de símbolo */
+    position: fixed; z-index: 30; padding: 4px; overflow-y: auto; overscroll-behavior: contain; user-select: none;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
+  }
+  .sg { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+  @media (hover: hover) { .sg:hover { background: #1a212c; } } /* con el dedo, el último renglón tocado quedaría como marcado */
+  .sg.on { background: #1e2733; box-shadow: inset 2px 0 var(--accent); } /* el que abre Enter */
+  .sg .tk { flex: none; min-width: 58px; color: var(--text); font-weight: 600; letter-spacing: .02em; }
+  .sg .tk b { color: var(--accent); font-weight: 600; } /* lo que ya se escribió */
+  .sg .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+  .sg .tg { flex: none; max-width: 38%; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
+  .sg .st { flex: none; color: var(--warn); }
 
   #bar {
     display: flex; align-items: center; gap: 4px; padding: 5px 8px;
@@ -70,7 +82,10 @@
   #sym {
     width: 124px; padding: 4px 7px; border-radius: 4px; border: 1px solid var(--line);
     background: var(--bg); font-weight: 600; letter-spacing: .02em; text-transform: uppercase;
+    appearance: none; -webkit-appearance: none; /* es type=search (ver el campo): que no cambie de cara en Safari */
   }
+  #sym::placeholder { color: var(--muted); }
+  #sym::-webkit-search-cancel-button, .inl::-webkit-search-cancel-button { display: none; } /* la × nativa: no hace falta, lo escrito se reemplaza */
   #fav, #viewBtn { font-size: 14px; padding: 1px 5px; }
   #mkt {
     appearance: none; flex: none; width: 82px; padding: 3px 7px; cursor: pointer; color: var(--muted);
@@ -133,7 +148,7 @@
   #lists button.sure { color: var(--down); font-size: 11px; }
   .inl {
     flex: 1; min-width: 0; padding: 2px 6px; border-radius: 4px; border: 1px solid var(--accent);
-    background: var(--bg); text-transform: uppercase; user-select: text;
+    background: var(--bg); text-transform: uppercase; user-select: text; appearance: none; -webkit-appearance: none;
   }
   .sec > .inl { display: block; width: calc(100% - 28px); margin: 3px 6px 3px 22px; }
   .dropB { border-top-color: var(--accent) !important; }
@@ -220,6 +235,10 @@
     .tab { height: 34px; }
     #tabAdd { margin-bottom: 1px; min-width: 36px; }
     #menu button { padding: 5px 14px; }
+    .sg { height: 44px; gap: 10px; padding: 0 10px; font-size: 14px; }
+    .sg .tk { min-width: 72px; font-size: 15px; }
+    .sg .tg { font-size: 11px; }
+    #sug.low .sg { height: 32px; } /* apaisado con el teclado afuera: quedan ~100 px de alto */
     /* Paneles de ajustes: renglones, casillas y colores del tamaño del dedo. */
     .pop .row { min-height: 34px; margin: 2px 0; }
     .pop label { min-height: 32px; }
@@ -266,7 +285,7 @@
   <button id="tabAdd" type="button" title="Pestaña nueva, con BTC (Alt+N)" aria-label="Pestaña nueva">+</button>
 </nav>
 <header id="bar">
-  <form id="symForm"><input id="sym" spellcheck="false" autocomplete="off" autocapitalize="characters" autocorrect="off" enterkeyhint="go" aria-label="Símbolo" title="Cripto de Binance o símbolo de la bolsa. Escribe y Enter (sol → SOLUSDT, aapl → $AAPL)"></form>
+  <form id="symForm"><input id="sym" type="search" spellcheck="false" autocomplete="off" autocapitalize="characters" autocorrect="off" enterkeyhint="go" aria-label="Símbolo" title="Cripto de Binance o símbolo de la bolsa. Escribe el símbolo o el nombre y elige de la lista; Enter abre el primero (sol → SOLUSDT, aapl → $AAPL)"></form>
   <button id="fav" type="button" title="Agregar a la lista o quitar de ella">☆</button>
   <select id="mkt" aria-label="Acciones, índices, materias primas y divisas" title="Acciones, índices, materias primas y divisas, con datos de la bolsa">
     <option value="" hidden>Acciones ▾</option>
@@ -445,6 +464,7 @@
 
 
 <div id="menu" role="menu" hidden><button type="button" role="menuitem">Abrir en una pestaña nueva</button></div>
+<div id="sug" role="listbox" aria-label="Símbolos que coinciden" hidden></div>
 <div id="toast" hidden role="alert"></div>
 
 <script src="vendor/lightweight-charts.standalone.production.js"></script>

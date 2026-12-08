@@ -620,12 +620,13 @@
 
   // Abre un símbolo escrito a mano. Tantea en orden: Binance al contado (tal cual y con USDT), la
   // bolsa y los perpetuos; así "sol" es la cripto y "aapl" la acción. Se fuerza con "$eth" (bolsa)
-  // o "btc.p" (perpetuo). Devuelve el símbolo que quedó abierto, o null.
-  async function openSymbol(text) {
+  // o "btc.p" (perpetuo). Si nada de eso existe se abre lo que diga `alt` (la mejor sugerencia del
+  // buscador: se escribió un nombre). Devuelve el símbolo que quedó abierto, o null.
+  async function openSymbol(text, alt) {
     const typed = text.trim().toUpperCase().split(':').pop().replace(/[^A-Z0-9.$^=-]/g, '');
-    if (!typed.replace(/[$.]/g, '')) return null;
-    let tries;
-    if (typed[0] === '$' || /[\^=-]/.test(typed) || /\.(?!P$)/.test(typed)) tries = ['$' + typed.replace(/^\$+/, '')]; // solo puede ser bolsa
+    let tries = [];
+    if (!typed.replace(/[$.]/g, '')) { if (!alt) return null; } // nada que tantear (vacío, o un nombre en otro alfabeto)
+    else if (typed[0] === '$' || /[\^=-]/.test(typed) || /\.(?!P$)/.test(typed)) tries = ['$' + typed.replace(/^\$+/, '')]; // solo puede ser bolsa
     else {
       const s = typed.replace(/\.P$/, '');
       const names = QUOTES.some((q) => s.length > q.length && s.endsWith(q)) ? [s, s + 'USDT'] : [s + 'USDT'];
@@ -633,17 +634,41 @@
       const perps = names.map((n) => n + '.P');
       tries = typed.endsWith('.P') ? perps : [...names, '$' + s, ...perps];
     }
-    let down = false;
-    const tab = cfg.tabs[cfg.tab];
+    // Si mientras se busca se cambia de pestaña o se abre otra cosa (un toque en la lista), eso manda.
+    let down = false, seq = loadSeq;
+    const tab = cfg.tabs[cfg.tab], gone = () => cfg.tabs[cfg.tab] !== tab || seq !== loadSeq;
     for (const t of tries.filter((x) => SYM_RE.test(x))) {
-      const r = await load(t, cfg.interval, true);
-      if (cfg.tabs[cfg.tab] !== tab) return null; // se cambió de pestaña mientras se buscaba
+      const going = load(t, cfg.interval, true);
+      seq = loadSeq; // el turno de esta carga
+      const r = await going;
+      if (gone()) return null;
       if (r) return t;
       if (r === null) down = true;
     }
+    const id = !down && alt && await alt();
+    if (gone()) return null;
+    if (id) return openId(id);
+    if (!tries.length) return null;
     toast(down ? 'No pude consultar. Revisa la conexión.' : `No encontré ${typed.replace(/^\$/, '')} en Binance ni en la bolsa.`);
     syncBar();
     return null;
+  }
+
+  async function openId(id) { // abre un símbolo ya resuelto (elegido de las sugerencias) → él mismo, o null si no cargó
+    const tab = cfg.tabs[cfg.tab];
+    return (await load(id, cfg.interval)) && cfg.tabs[cfg.tab] === tab ? id : null;
+  }
+  // Enter en un campo de símbolo. Abre el renglón marcado si se eligió con las flechas o si es
+  // igual a lo escrito (de una vez: es el mismo que saldría de tantear). Si no, lo escrito se tantea
+  // como símbolo, igual que antes de que hubiera lista, y solo si no existe vale la mejor
+  // sugerencia: así Enter abre lo mismo se teclee despacio o más rápido que la red. → el símbolo
+  // abierto, o null.
+  async function openTyped(text) {
+    const s = sug, top = s && s.rows[s.i];
+    sugHide();
+    // Una acción igual a lo escrito solo es segura con el catálogo de Binance a la vista: la cripto va primero.
+    if (top && (s.moved || (!top.tier && (!top.g || (top.g === 1 && cat.spot.length))))) return openId(top.id);
+    return openSymbol(text, s && (async () => { await ask(text); const r = rank(text)[0]; return r ? r.id : null; }));
   }
 
   // ---------- El futuro ----------
@@ -893,7 +918,8 @@
   const short = (id) => { const s = rawOf(id); return s.endsWith('USDT') && s.length > 4 ? s.slice(0, -4) : s; };
 
   function syncBar() {
-    symIn.value = cfg.symbol;
+    if (document.activeElement !== symIn) symIn.value = cfg.symbol; // lo que se esté escribiendo no se pisa
+    symIn.placeholder = cfg.symbol;
     const isFav = inList(cfg.symbol);
     $('fav').textContent = isFav ? '★' : '☆';
     $('fav').classList.toggle('on', isFav);
@@ -983,8 +1009,12 @@
     e.target.value = ''; e.target.blur(); // vuelve a decir "Acciones" y suelta el teclado
     if (s && s !== cfg.symbol) load(s, cfg.interval);
   });
-  $('symForm').addEventListener('submit', (e) => { e.preventDefault(); const v = symIn.value; symIn.blur(); openSymbol(v); });
-  symIn.addEventListener('focus', () => symIn.select());
+  $('symForm').addEventListener('submit', (e) => { e.preventDefault(); openTyped(symIn.value); symIn.blur(); });
+  // Con mouse, lo que hay queda seleccionado y escribir lo reemplaza. Con el dedo, seleccionar saca
+  // las asas y el menú de copiar de Android justo donde va la lista: el campo se vacía y el símbolo
+  // que se ve queda de fondo. Es type=search para que Chrome no ponga su barra de autocompletar
+  // (contraseñas, tarjetas) encima del teclado, que se come un renglón y medio de la lista.
+  symIn.addEventListener('focus', () => { if (touchUi.matches) symIn.value = ''; else symIn.select(); });
   symIn.addEventListener('blur', () => { symIn.value = cfg.symbol; });
   $('logBtn').addEventListener('click', () => {
     cfg.log = !cfg.log; save();
@@ -1028,6 +1058,211 @@
     rAt = 0;
   });
 
+  // ---------- Buscador ----------
+  // Mientras se escribe un símbolo sale debajo lo que coincide, para elegirlo con ↑ ↓ y Enter o con
+  // un clic. Al instante, lo que la app ya sabe: la lista propia, el menú Acciones y los pares y
+  // perpetuos de Binance (su catálogo se baja una vez al día y queda ordenado por volumen). Un
+  // momento después se suma lo que la bolsa conoce por símbolo o por nombre (el servidor propio le
+  // pregunta a Yahoo). Arriba lo que es igual a lo escrito, luego lo que empieza así y al final lo
+  // que coincide por el nombre; en cada grupo, primero lo de la lista propia.
+  const sugEl = $('sug'), SUG_MAX = 8, CAT = 'velas.cat.v1';
+  const COINS = {}; // nombre de las criptos más buscadas; el de las demás llega cuando la bolsa las nombra
+  for (const x of ('BTC Bitcoin,ETH Ethereum,SOL Solana,XRP XRP,BNB BNB,DOGE Dogecoin,ADA Cardano,TRX TRON,LINK Chainlink,AVAX Avalanche,'
+    + 'SUI Sui,XLM Stellar,LTC Litecoin,BCH Bitcoin Cash,DOT Polkadot,HBAR Hedera,SHIB Shiba Inu,TON Toncoin,UNI Uniswap,NEAR NEAR Protocol,'
+    + 'AAVE Aave,PEPE Pepe,ETC Ethereum Classic,APT Aptos,ICP Internet Computer,ONDO Ondo,ARB Arbitrum,OP Optimism,ATOM Cosmos,FIL Filecoin,'
+    + 'INJ Injective,TAO Bittensor,ZEC Zcash,ALGO Algorand,RENDER Render,SEI Sei,TIA Celestia,WLD Worldcoin,ENA Ethena,HYPE Hyperliquid,'
+    + 'POL Polygon,XMR Monero,PAXG PAX Gold,USDC USD Coin').split(',')) { const i = x.indexOf(' '); COINS[x.slice(0, i)] = x.slice(i + 1); }
+  const TAGS = { ETF: 'ETF', INDEX: 'Índice', FUTURE: 'Futuro', CURRENCY: 'Divisa', MUTUALFUND: 'Fondo' }; // clase de Yahoo → etiqueta; las acciones llevan su bolsa
+  const kindOf = (id) => (id[0] === '$' ? 1 : id.endsWith('.P') ? 3 : id.endsWith('USDT') ? 0 : 2); // cripto en USDT, bolsa, otro par, perpetuo
+  const norm = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); // "Petróleo WTI" → "petroleo wti"
+  // Lo escrito → [texto a buscar, clase forzada]: "$eth" es solo bolsa y "btc.p" solo perpetuos; "BINANCE:BTCUSDT" es BTCUSDT.
+  function parseQ(text) {
+    const q = text.toUpperCase().split(':').pop().trim();
+    return q[0] === '$' ? [q.slice(1).trim(), 1] : q.endsWith('.P') ? [q.slice(0, -2), 3] : [q, -1];
+  }
+
+  // Catálogo de Binance: ids del más negociado al menos. Se guarda en el aparato y se renueva al día.
+  let cat = { at: 0, spot: [], perp: [] }, spotSet = new Set(), catBusy = false;
+  function setCat(c) { cat = c; spotSet = new Set(c.spot); }
+  try {
+    const c = JSON.parse(localStorage.getItem(CAT));
+    if (c && typeof c.spot === 'string' && typeof c.perp === 'string') setCat({ at: +c.at || 0, spot: c.spot.split(',').filter((x) => SYM_RE.test(x)), perp: c.perp.split(',').filter((x) => SYM_RE.test(x)) });
+  } catch { /* sin almacenamiento o ilegible: se baja de nuevo */ }
+  async function loadCat() {
+    if (catBusy || Date.now() - cat.at < 864e5) return;
+    catBusy = true;
+    const get = async (m, path) => {
+      for (const host of m.rest) { try { const r = await fetch(host + path); if (r.ok) return await r.json(); } catch { /* el siguiente */ } }
+      return null;
+    };
+    // Sin los pares retirados (su último día de negocios quedó atrás) ni los futuros con vencimiento (BTCUSDT_261225).
+    const live = (rows, tail) => {
+      if (!Array.isArray(rows)) return null;
+      const now = rows.reduce((m, r) => Math.max(m, r.closeTime), 0), usdt = (r) => r.symbol.endsWith('USDT');
+      return rows.filter((r) => r.count > 0 && now - r.closeTime < 1728e5 && SYM_RE.test(r.symbol))
+        .sort((a, b) => usdt(b) - usdt(a) || (usdt(a) ? b.quoteVolume - a.quoteVolume : b.count - a.count)).map((r) => r.symbol + tail);
+    };
+    const [a, b] = await Promise.all([get(MARKETS.spot, '/api/v3/ticker/24hr?type=MINI'), get(MARKETS.perp, '/fapi/v1/ticker/24hr')]);
+    const spot = live(a, ''), perp = live(b, '.P');
+    catBusy = false;
+    if (!spot && !perp) return; // sin red: se reintenta la próxima vez que se escriba
+    setCat({ at: spot ? Date.now() : cat.at, spot: spot || cat.spot, perp: perp || cat.perp });
+    try { localStorage.setItem(CAT, JSON.stringify({ at: cat.at, spot: cat.spot.join(), perp: cat.perp.join() })); } catch { /* sin almacenamiento */ }
+    if (sug) paint(sug);
+  }
+
+  // Lo que la bolsa contestó a cada búsqueda: lo escrito → [[símbolo, nombre, bolsa, clase]…].
+  const found = new Map(), asking = new Map();
+  function ask(text) { // pregunta por lo escrito (una vez) → promesa que termina cuando contestó o no pudo
+    const [Q, only] = parseQ(text), q = Q.toLowerCase();
+    if (!q || only === 3 || found.has(q)) return Promise.resolve();
+    if (!asking.has(q)) {
+      asking.set(q, fetch(`${API}/search?q=${encodeURIComponent(q)}`, AbortSignal.timeout ? { signal: AbortSignal.timeout(2500) } : {})
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => { if (j && Array.isArray(j.rows)) { if (found.size > 300) found.clear(); found.set(q, j.rows); } })
+        .catch(() => { /* sin red o sin respuesta: queda lo que la app ya sabe */ })
+        .then(() => { asking.delete(q); }));
+    }
+    return asking.get(q);
+  }
+
+  // Lo escrito → hasta SUG_MAX renglones { id, name, tag, tier, fav, g, hl }, el mejor primero.
+  // tier: 0 es igual a lo escrito, 1 empieza así, 2 coincide el nombre, 3 solo lo relaciona la bolsa.
+  function rank(text) {
+    const [Q, only] = parseQ(text), qn = norm(Q), out = new Map();
+    if (!Q) return [];
+    const usdT = /.{3}USD$/.test(Q) ? `${Q}T` : ''; // "ethusd" es ETHUSDT, como al tantear lo escrito
+    const add = (id, pop, name, tag, far) => {
+      const kind = kindOf(id), had = out.get(id);
+      if (only >= 0 && kind !== only) return;
+      if (had) { had.name = had.name || name; had.tag = had.tag || tag; return; }
+      const raw = rawOf(id), key = short(id);
+      if (kind !== 1) { name = name || COINS[key] || (kind === 3 && NAMES['$' + key]) || ''; tag = kind === 3 ? 'Perpetuo' : 'Cripto'; } // el perpetuo de una acción lleva su nombre
+      const tier = raw === Q || key === Q || raw === usdT ? 0 : raw.replace(/^\^/, '').startsWith(Q) ? 1 : qn.length > 1 && name && ` ${norm(name)}`.includes(` ${qn}`) ? 2 : far ? 3 : -1;
+      if (tier < 0) return;
+      const g = kind === 2 && !tier ? 0 : kind; // un par escrito entero (ETHBTC) vale como la cripto en USDT
+      if (!tier) pop = raw === usdT ? 0 : raw === Q ? 1 : 2; // entre los iguales: el mismo orden en que se tantean
+      out.set(id, { id, name, tag, tier, fav: inList(id), g, pop, hl: key.startsWith(Q) ? Q.length : Q.startsWith(key) ? key.length : 0 });
+    };
+    let n = 0;
+    for (const l of cfg.lists) for (const id of l.items) add(id, n++, NAMES[id] || cfg.names[id], GROUP[id]);
+    n = 0;
+    for (const id of Object.keys(NAMES)) add(id, n++, NAMES[id], GROUP[id]);
+    cat.spot.forEach((id, i) => add(id, i));
+    cat.perp.forEach((id, i) => add(id, i));
+    (found.get(Q.toLowerCase()) || []).forEach((x, i) => {
+      if (!Array.isArray(x) || !SYM_RE.test('$' + x[0])) return;
+      const [sym, name, exch, type] = x;
+      if (type !== 'CRYPTOCURRENCY') { add('$' + sym, 60 + 20 * i, name, TAGS[type] || exch, true); return; } // lo primero que nombra la bolsa vale como una cripto del puesto 60
+      const base = sym.endsWith('-USD') ? sym.slice(0, -4) : '', id = base + 'USDT'; // BTC-USD es el BTCUSDT de Binance
+      if (!spotSet.has(id)) return;
+      if (!COINS[base] && name) COINS[base] = name.replace(/ USD$/i, '');
+      add(id, i, COINS[base], '', true);
+    });
+    // Entre los iguales a lo escrito manda el orden de siempre (cripto, bolsa, perpetuo), esté o no
+    // en la lista propia: es lo que abre Enter. En los demás grupos va primero lo de la lista propia,
+    // y cripto y bolsa se alternan (una y una) empezando por la que tenga el símbolo más conocido:
+    // NVDA antes que un par nuevo de Binance. Lo que solo existe como perpetuo (XAU, ETHW) cuenta como
+    // cripto. Al final va lo que repite algo que ya salió: los pares en otra moneda (BTCEUR) y los
+    // perpetuos de lo que tiene par al contado.
+    const rows = [...out.values()], turn = {}, lead = {};
+    for (const r of rows) {
+      const solo = r.g === 3 && !spotSet.has(rawOf(r.id)) && !spotSet.has(`${short(r.id)}USDT`);
+      r.own = r.tier && r.fav ? 0 : 1;
+      r.ord = !r.tier ? r.g : r.g < 2 || solo ? 0 : r.g - 1;
+      r.side = r.tier && r.g === 1 ? 1 : 0;
+    }
+    rows.sort((a, b) => a.tier - b.tier || a.own - b.own || a.ord - b.ord || a.side - b.side || a.pop - b.pop);
+    for (const r of rows) {
+      const k = `${r.tier}${r.own}${r.ord}`;
+      r.turn = turn[k + r.side] = (turn[k + r.side] || 0) + 1;
+      if (r.turn === 1 && !(lead[k] && lead[k].pop <= r.pop)) lead[k] = r;
+    }
+    const first = (r) => (lead[`${r.tier}${r.own}${r.ord}`].side === r.side ? 0 : 1);
+    rows.sort((a, b) => a.tier - b.tier || a.own - b.own || a.ord - b.ord || a.turn - b.turn || first(a) - first(b));
+    return rows.slice(0, SUG_MAX);
+  }
+
+  let sug = null; // la lista abierta: { inp, pick, rows, i, moved, timer }
+  function paint(s) { // pinta lo que coincide con lo escrito; el renglón elegido con las flechas se conserva si sigue ahí
+    const on = s.moved && s.rows[s.i] ? s.rows[s.i].id : null;
+    s.rows = rank(s.inp.value);
+    s.i = on ? s.rows.findIndex((r) => r.id === on) : 0;
+    if (s.i < 0) { s.i = 0; s.moved = false; }
+    sugEl.replaceChildren(...s.rows.map((r, i) => {
+      const e = mk('div', 'sg'), tk = e.appendChild(mk('span', 'tk')), t = short(r.id);
+      e.id = `sg${i}`; e.dataset.s = r.id; e.setAttribute('role', 'option'); e.title = [r.id, r.name].filter(Boolean).join(' · ');
+      tk.append(mk('b', '', t.slice(0, r.hl)), t.slice(r.hl));
+      e.append(mk('span', 'nm', r.name), mk('span', 'tg', r.tag || 'Bolsa'));
+      if (r.fav) e.append(mk('span', 'st', '★'));
+      return e;
+    }));
+    sugEl.hidden = !s.rows.length;
+    sugMark(s, s.i); sugPlace(s); syncBack();
+  }
+  function sugMark(s, i) { // i es el renglón que abre Enter
+    if (sugEl.children[s.i]) sugEl.children[s.i].classList.remove('on');
+    s.i = i;
+    const e = sugEl.children[i];
+    s.inp.setAttribute('aria-expanded', !!e);
+    if (!e) { s.inp.removeAttribute('aria-activedescendant'); return; }
+    e.classList.add('on'); e.scrollIntoView({ block: 'nearest' });
+    s.inp.setAttribute('aria-activedescendant', e.id);
+  }
+  // Debajo del campo, o encima si abajo no cabe; en pantalla angosta, a todo el ancho; nunca bajo el
+  // teclado del teléfono. Con el teléfono apaisado y el teclado afuera no cabe ni abajo ni arriba:
+  // va al lado del campo, de arriba abajo de lo que se ve y con renglones más bajos.
+  function sugPlace(s) {
+    if (sugEl.hidden) return;
+    // Lo que se ve con el teclado afuera es visualViewport: de y0 a y1, en coordenadas de la página.
+    const r = s.inp.getBoundingClientRect(), vv = window.visualViewport, y0 = vv ? vv.offsetTop : 0, y1 = vv ? y0 + vv.height : innerHeight, st = sugEl.style;
+    const below = y1 - r.bottom - 10, above = r.top - y0 - 10, beside = Math.max(below, above) < 96, up = !beside && below < 150 && above > below;
+    const right = innerWidth - r.right >= r.left; // al lado: del costado donde hay más pantalla
+    const w = beside ? Math.min(360, (right ? innerWidth - r.right : r.left) - 12) : narrow.matches ? innerWidth - 12 : Math.min(360, innerWidth - 12);
+    sugEl.classList.toggle('low', beside);
+    st.width = `${w}px`; st.left = `${Math.max(6, Math.min(beside ? (right ? r.right + 6 : r.left - 6 - w) : r.left, innerWidth - w - 6))}px`;
+    st.maxHeight = `${beside ? y1 - y0 - 8 : Math.max(88, up ? above : below)}px`;
+    st.top = beside ? `${y0 + 4}px` : up ? 'auto' : `${r.bottom + 4}px`; st.bottom = up ? `${innerHeight - r.top + 4}px` : 'auto';
+  }
+  function sugHide() {
+    if (!sug) return;
+    clearTimeout(sug.timer);
+    sug.inp.setAttribute('aria-expanded', 'false'); sug.inp.removeAttribute('aria-activedescendant');
+    sug = null; sugEl.hidden = true; sugEl.replaceChildren(); syncBack();
+  }
+  // Le pone la lista a un campo de símbolo. pick(símbolo, enPestañaNueva): qué hacer con el que se elige con un clic.
+  function suggest(inp, pick) {
+    for (const [k, v] of [['role', 'combobox'], ['aria-autocomplete', 'list'], ['aria-controls', 'sug'], ['aria-expanded', 'false']]) inp.setAttribute(k, v);
+    inp.addEventListener('focus', () => loadCat());
+    inp.addEventListener('blur', () => { if (sug && sug.inp === inp) sugHide(); });
+    inp.addEventListener('input', () => {
+      loadCat();
+      if (!sug || sug.inp !== inp) { sugHide(); sug = { inp, pick, rows: [], i: 0, moved: false, timer: 0 }; }
+      const s = sug;
+      s.moved = false; paint(s);
+      clearTimeout(s.timer); // la bolsa, cuando se deja de teclear un instante
+      s.timer = setTimeout(() => ask(inp.value).then(() => { if (sug === s) paint(s); }), 150);
+    });
+    inp.addEventListener('keydown', (e) => {
+      const s = sug && sug.inp === inp ? sug : null, d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+      if (e.key === 'Escape') { e.preventDefault(); sugHide(); return; } // sin esto, un campo de búsqueda queda vacío tras Esc
+      if (!s || !d || !s.rows.length) return;
+      e.preventDefault(); // la flecha no mueve el cursor del texto
+      sugMark(s, (s.i + d + s.rows.length) % s.rows.length); s.moved = true;
+    });
+  }
+  function take(e, inTab) { // un clic (o un toque) sobre un renglón
+    const it = e.target.closest('.sg'), s = sug;
+    if (!it || !s) return;
+    sugHide(); s.pick(it.dataset.s, inTab);
+  }
+  sugEl.addEventListener('mousedown', (e) => e.preventDefault()); // el clic no le quita el cursor al campo (ni cierra la lista antes de tiempo)
+  sugEl.addEventListener('click', (e) => take(e, e.ctrlKey || e.metaKey));
+  sugEl.addEventListener('auxclick', (e) => { if (e.button === 1) take(e, true); }); // botón del medio: en una pestaña nueva, como en la lista
+  for (const t of ['resize', 'scroll']) (window.visualViewport || window).addEventListener(t, () => { if (sug) sugPlace(sug); }); // sale o se va el teclado del teléfono
+  suggest(symIn, (id, inTab) => { symIn.blur(); if (inTab) openTab(id); else if (id !== cfg.symbol) load(id, cfg.interval); });
+  if (!cat.spot.length) setTimeout(loadCat, 3000); // la primera vez no se espera a que alguien escriba
+
   // ---------- Lista de seguimiento ----------
   // cfg.lists = [{ name, open, items: [símbolo…] }]. Un símbolo vive en una sola sección.
   const listsEl = $('lists'), narrow = matchMedia('(max-width: 760px)');
@@ -1050,6 +1285,7 @@
 
   function act(name, text, title) { const b = mk('button', '', text); b.type = 'button'; b.dataset.act = name; b.title = title; return b; }
   function renderSide() {
+    if (sug && sug.inp !== symIn) sugHide(); // el campo en línea que tuviera sugerencias desaparece al repintar
     if ($('side').hidden) return;
     listsEl.replaceChildren(...cfg.lists.map((l, i) => {
       const sec = mk('section', 'sec'); sec.dataset.i = i;
@@ -1077,17 +1313,21 @@
     });
     inp.addEventListener('blur', () => end(onBlurKeep ? inp.value.trim() : null));
     host.appendChild(inp); inp.focus(); inp.select();
+    return inp;
   }
-  function askSymbol(l) { // escribe un símbolo, se abre y queda en la sección l
+  function askSymbol(l) { // se escribe un símbolo (o se elige de las sugerencias), se abre y queda en la sección l
     l.open = true; renderSide();
     const sec = listsEl.children[cfg.lists.indexOf(l)];
-    inlineInput(sec, '', 'símbolo y Enter', false, async (text) => {
+    const keep = async (opening) => {
       renderSide();
-      const id = text && await openSymbol(text);
+      const id = await opening;
       if (!id || !cfg.lists.includes(l)) return;
       if (!l.items.includes(id)) { dropFromLists(id); l.items.push(id); }
       commitLists();
-    });
+    };
+    const inp = inlineInput(sec, '', 'símbolo o nombre', false, (text) => keep(text && openTyped(text)));
+    inp.type = 'search'; // como el campo de la barra: sin la barra de autocompletar de Chrome sobre el teclado
+    suggest(inp, (id) => keep(openId(id)));
   }
   function askName(l) {
     renderSide();
@@ -2002,14 +2242,14 @@
   });
 
   // ---------- Atrás, en el teléfono ----------
-  // El gesto o el botón de atrás cierra lo que haya abierto sobre la gráfica (menú, herramienta
-  // armada, opciones de un dibujo, indicadores, lista) en vez de salir de la app. Mientras haya algo
+  // El gesto o el botón de atrás cierra lo que haya abierto sobre la gráfica (sugerencias, menú,
+  // herramienta armada, opciones de un dibujo, indicadores, lista) en vez de salir de la app. Mientras haya algo
   // abierto se mantiene una entrada propia en el historial: "atrás" la consume y se cierra lo de
   // más encima; si se cierra a mano, la entrada se retira sola.
   const touchUi = matchMedia('(pointer: coarse)');
   let backArmed = !!(history.state && history.state.velas); // hay una entrada nuestra en el historial
   let backing = false;                                      // la estamos retirando nosotros
-  const overlayOpen = () => !ivBox.hidden || !menuEl.hidden || !!tool || !!cfgFor || !cfgEl.hidden || (narrow.matches && cfg.side);
+  const overlayOpen = () => !sugEl.hidden || !ivBox.hidden || !menuEl.hidden || !!tool || !!cfgFor || !cfgEl.hidden || (narrow.matches && cfg.side);
   function syncBack() {
     if (!touchUi.matches || backing) return;
     const open = overlayOpen();
@@ -2023,7 +2263,8 @@
     if (backing) { backing = false; syncBack(); return; }
     if (!backArmed) return;
     backArmed = false;
-    if (!ivBox.hidden) { ivBox.hidden = true; renderIvs(); }
+    if (!sugEl.hidden) { const inp = sug.inp; sugHide(); inp.blur(); }
+    else if (!ivBox.hidden) { ivBox.hidden = true; renderIvs(); }
     else if (!menuEl.hidden) hideMenu();
     else if (tool) arm(null);
     else if (cfgFor) { cfgFor = null; syncTools(); }

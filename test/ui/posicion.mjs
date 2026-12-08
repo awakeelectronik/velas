@@ -84,7 +84,7 @@ try {
   const s2 = await pos();
   ok('seleccionada, tomada por dentro se mueve entera', s2.p1 < s1.p1 && s2.p2 < s1.p2 && s2.sl < s1.sl && s2.t1 === s1.t1, J([s1, s2]));
   await b.shot('posicion');
-  const persisted = await b.eval(`JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => /velas/i.test(k)))).draws[velas.cfg.symbol].filter((d) => d.k === 'long' || d.k === 'short').length`);
+  const persisted = await b.eval(`JSON.parse(localStorage.getItem('velas.cfg.v1')).draws[velas.cfg.symbol].filter((d) => d.k === 'long' || d.k === 'short').length`);
   ok('las dos quedan guardadas', persisted === 2, J(persisted));
   ok('sin errores en la consola', b.errors().length === 0, J(b.errors()));
 } finally {

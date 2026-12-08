@@ -27,7 +27,11 @@ en dos columnas. Instalada, abre también sin red (la app; las velas necesitan c
 
 ## Uso
 
-- Escribe un par en cualquier parte y Enter (`sol` → SOLUSDT, `ethbtc` → ETHBTC).
+- Escribe un símbolo o un nombre en cualquier parte: debajo del campo sale lo que coincide (tu
+  lista primero, cripto de Binance por volumen, y acciones, índices y demás por símbolo o por
+  nombre: `coca cola`, `bitcoin`, `petroleo`). Se elige con un clic o un toque, o con ↑ ↓ y Enter;
+  Ctrl + clic o el botón del medio lo abren en una pestaña nueva. Enter sin elegir abre lo escrito
+  (`sol` → SOLUSDT, `ethbtc` → ETHBTC) y, si eso no existe, lo primero de la lista.
 - Acciones, índices, materias primas y divisas: menú **Acciones** o escribe el símbolo (`aapl`,
   `lmnd`, `spx`, `dxy`, `vix`, `gold`, `usoil`, `usdcop`, `ecopetrol.cl`). Vienen de la bolsa y se
   nombran con `$` ($AAPL). Lo escrito se busca primero como cripto de Binance, luego en la bolsa y
@@ -105,8 +109,9 @@ en dos columnas. Instalada, abre también sin red (la app; las velas necesitan c
 
 - `indicators.js`: cálculo, misma semántica que Pine Script.
 - `app.js`: datos (Binance al contado y futuros por REST + WebSocket; bolsa por la API propia),
-  gráfica, pestañas, lista, dibujo y ajustes.
-- `server/velas_api.py`: la API de la bolsa. Pruebas: `python3 -m unittest discover -s server`.
+  gráfica, buscador, pestañas, lista, dibujo y ajustes.
+- `server/velas_api.py`: la API de la bolsa (velas y buscador de símbolos). Pruebas:
+  `python3 -m unittest discover -s server`.
 - `deploy/`: unit de systemd, nginx y `deploy.sh`.
 - `manifest.webmanifest`, `sw.js`, `icons/`: para instalarla como app en el teléfono.
 - `instalar.html`: cómo instalarla en cada sistema; se llega desde Indicadores → Acerca de (dentro
@@ -123,7 +128,7 @@ en dos columnas. Instalada, abre también sin red (la app; las velas necesitan c
   contra el paquete `technicalindicators`, sobre 1000 velas reales guardadas en `fixture.json`.
 - `test/ui/`: la interfaz, manejando un Chromium sin ventana (necesita `/usr/bin/chromium` y red;
   no se publican). `node test/ui/escritorio.mjs` (mouse y teclado), `telefono.mjs` (táctil, 360x800
-  y 412x915, vertical y apaisado), `temporalidades.mjs` (mes, año y las escritas a mano, armadas sumando velas), `posicion.mjs` (posición larga y corta con el dedo) e `instalable.mjs` (manifiesto, íconos, service worker y abrir sin
+  y 412x915, vertical y apaisado), `temporalidades.mjs` (mes, año y las escritas a mano, armadas sumando velas), `buscador.mjs` (la lista de sugerencias, con mouse y con el dedo; el buscador de la bolsa va simulado, salvo contra el sitio publicado), `posicion.mjs` (posición larga y corta con el dedo) e `instalable.mjs` (manifiesto, íconos, service worker y abrir sin
   red; sirve la carpeta en localhost:8765) e `instalar.mjs` (la página de instalación). Con `VELAS_URL=https://velas.micapi.com/app/` prueban el
   sitio publicado. `landing.mjs` prueba la landing (con `VELAS_LANDING_URL=https://velas.micapi.com/`,
   la publicada). `ver.mjs` deja capturas del teléfono en `~/.cache/velas-ui/shots/`.
@@ -222,6 +227,11 @@ botón de tienda, `./deploy/tiendas.sh` pone en `TIENDAS` de `landing/landing.js
   símbolo va tal cual lo conoce Yahoo (`BRK-B`, `ECOPETROL.CL`, `^IXIC`, `GC=F`).
 - Perpetuos de Binance (`aapl.p`, `xau.p`): siguen ahí; operan 24/7 con stream, pero su historia
   empieza en 2026 y su precio se aparta ~0,15 % del de la bolsa.
+- Buscador: `GET /search?q=` le pregunta al buscador de símbolos de Yahoo (también no oficial) y
+  devuelve solo lo que la app sabe graficar, con el alias de la app cuando lo hay (`GC=F` sale como
+  `GOLD`). Cada consulta se guarda un día en memoria (techo: 4.000) y una hora en el navegador. El
+  catálogo de cripto no pasa por el servidor: la app lo baja de Binance una vez al día (lo negociado
+  en las últimas 24 h, por volumen) y lo guarda en el aparato (`velas.cat.v1`).
 - No están: series económicas (M2SL) ni razones entre símbolos (BTCUSDT/VIX).
 
 ## Servidor (pulsar)
