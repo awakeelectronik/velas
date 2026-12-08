@@ -130,8 +130,9 @@ en dos columnas. Instalada, abre también sin red (la app; las velas necesitan c
 
 ## Android (Play Store)
 
-- `android/`: la app de Play es una Trusted Web Activity: abre https://velas.andino.trade/ a
-  pantalla completa, así que cada `./deploy/deploy.sh` ya le llega sin subir otra versión. Paquete
+- `android/`: la app de Play es una Trusted Web Activity: abre https://velas.micapi.com/app/?tienda=play
+  a pantalla completa (hasta la 1.1, https://velas.andino.trade/; ver «Mudanza» abajo), así que cada
+  `./deploy/deploy.sh` ya le llega sin subir otra versión. Paquete
   `com.micapi.velas` (no se puede cambiar una vez subido), Android 7.0 o más nuevo. Se generó
   con `android/generar.cjs` (`@bubblewrap/core`); no hace falta volver a generarla.
 - Versión nueva para Play (solo si cambia la cáscara Android: ícono, nombre, colores): subir
@@ -139,11 +140,11 @@ en dos columnas. Instalada, abre también sin red (la app; las velas necesitan c
   `cd android && JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./gradlew bundleRelease`; firmar
   `app/build/outputs/bundle/release/app-release.aab` con `jarsigner` y la llave de subida, que
   vive fuera del repo (alias `velas`). Queda en `dist/`.
-- `https://velas.andino.trade/.well-known/assetlinks.json` (`assetlinks.json`, lo sirve nginx) dice
-  qué apps y llaves pueden abrir el sitio como app (`com.micapi.velas`): sin una huella que coincida con la firma del
-  APK, Android muestra la barra de la dirección arriba. Hoy tiene la llave de subida y la de
-  depuración de este PC (`./gradlew assembleDebug`, para instalar por adb). Falta la llave con que
-  Play firma la app (Play Console → Integridad de la app): agregarla antes de publicar.
+- `/.well-known/assetlinks.json` de velas.micapi.com y de velas.andino.trade (`assetlinks.json`, lo
+  sirve nginx) dice qué apps y llaves pueden abrir el sitio como app (`com.micapi.velas`): sin una
+  huella que coincida con la firma del APK, Android muestra la barra de la dirección arriba. Tiene
+  la llave de subida, la de depuración de este PC (`./gradlew assembleDebug`, para instalar por adb)
+  y la con que Play firma la app (Play Console → Integridad de la app).
 
 ## Escritorio (Windows, Mac y Linux)
 
@@ -190,14 +191,12 @@ Los instaladores se ofrecen en la landing (https://velas.micapi.com/) y en `inst
 del editor MiCapi S.A.S., con Store ID `9N6BXXMV1015`: su ficha es
 https://apps.microsoft.com/detail/9N6BXXMV1015 y se administra en
 https://partner.microsoft.com/dashboard/products/9N6BXXMV1015/overview. El paquete solo aloja el
-sitio dentro de Edge, así que cada `./deploy/deploy.sh` le llega sin otro envío. El primer envío
-(versión 1.0.1: gratis, todos los países, ficha en español) entró a certificación el 2026-12-02 y
-se publica solo al aprobarse. Cuando la ficha responda (igual con la de Google Play),
-`./deploy/tiendas.sh` pone su dirección en `TIENDAS` de `landing/landing.js` y de `instalar.html`:
-mientras está vacía, las páginas dicen «en revisión»; con ella, muestran el botón de la tienda.
-Después van las pruebas y `./deploy/deploy.sh && ./deploy/landing.sh`. `./deploy/tiendas-auto.sh
-instalar` deja un temporizador de systemd (de usuario) que hace todo eso solo, cada hora, hasta que
-las dos tiendas queden encendidas.
+sitio dentro de Edge, así que cada `./deploy/deploy.sh` le llega sin otro envío. La 1.0.1 (gratis,
+todos los países, ficha en español) abría velas.andino.trade y se publicó el 2026-12-07; desde la
+1.0.3 abre https://velas.micapi.com/app/?tienda=windows. Si alguna vez hay que volver a esconder un
+botón de tienda, `./deploy/tiendas.sh` pone en `TIENDAS` de `landing/landing.js` y de
+`instalar.html` la dirección de cada ficha que responde (vacía, las páginas dicen «en revisión»);
+`./deploy/tiendas-auto.sh instalar` lo revisaba cada hora mientras las dos estaban en revisión.
 
 - Paquete: `./escritorio/paquete-windows.sh <versión>` lo pide al servicio de
   https://www.pwabuilder.com con la identidad del producto y lo deja en
@@ -231,8 +230,8 @@ las dos tiendas queden encendidas.
   usuario efímero, 127.0.0.1:8099, techo de 128 MB, no escribe en disco). Solo biblioteca estándar.
 - La app se sirve en dos direcciones, con los mismos archivos y la misma API:
   https://velas.micapi.com/app/ (la que se enlaza y la que abren las apps de escritorio desde la
-  1.0.1) y https://velas.andino.trade/ (la que abren la app de Play, la de Microsoft Store y las de
-  escritorio 1.0.0). Lo que cada quien guarda (lista, dibujos, ajustes) es por dirección.
+  1.0.1, y las de tienda desde Play 1.2 y Store 1.0.3) y https://velas.andino.trade/ (la que abrían
+  las versiones anteriores). Lo que cada quien guarda (lista, dibujos, ajustes) es por dirección.
 - nginx: el sitio `/etc/nginx/sites-available/velas.andino.trade` (HTTPS con certbot), el de
   `velas.micapi.com` (abajo) y `/etc/nginx/conf.d/limit_req_velas.conf` (5 consultas/s por IP).
   Copias en `deploy/`.
@@ -256,11 +255,13 @@ las dos tiendas queden encendidas.
 - https://awakesoft.tech (y www) sirve la app, igual que velas.andino.trade y sin redirigir, desde
   ese mismo archivo de nginx. Los tres nombres comparten un certificado (`--cert-name
   velas.micapi.com`). DNS: A `velas` (micapi.com), A `@` y CNAME `www` (awakesoft.tech).
-- La app de Play, la de Microsoft Store y las de escritorio 1.0.0 abren velas.andino.trade, y las
-  de escritorio desde la 1.0.1, velas.micapi.com/app/: no redirigir ninguna de las dos ni mover la
-  app de esas rutas. Pendiente: cuando las tiendas aprueben, sacar en cada una una versión que abra
-  velas.micapi.com/app/ (`android/twa-manifest.json`, `VELAS_SITIO` en `escritorio/paquete-windows.sh`)
-  y que se lleve lo guardado; después velas.andino.trade puede quedar solo redirigiendo.
+- Mudanza: la app de Play hasta la 1.1, la de Microsoft Store 1.0.1 y las de escritorio 1.0.0
+  abrían velas.andino.trade; las de tienda nuevas (Play 1.2, Store 1.0.3) abren
+  velas.micapi.com/app/?tienda=. La primera vez que abren, pasan por `mudanza.html` de
+  velas.andino.trade, que las devuelve con lo guardado allá (ver «Mudanza» al principio de `app.js`;
+  prueba: `test/ui/mudanza.mjs`). Mientras queden copias viejas instaladas, no redirigir
+  velas.andino.trade ni mover la app de esas rutas; después puede quedar solo redirigiendo, menos
+  `mudanza.html`.
 
 ## Notas de cálculo
 

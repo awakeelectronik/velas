@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Velas</title>
+<style>html { background: #0d1117; }</style>
+</head>
+<body>
+<script>
+// Lleva a https://velas.micapi.com/app/ lo que la app guardó en esta dirección: velas.andino.trade,
+// la que abrían las apps de Play y de Microsoft Store hasta diciembre de 2026. La app instalada lo
+// pide una sola vez (ver «Mudanza» en app.js). Desde otra dirección no hay nada que llevar.
+if (location.hostname !== 'velas.andino.trade') location.replace('./');
+else {
+  let raw = '';
+  try { raw = localStorage.getItem('velas.cfg.v1') || ''; } catch { /* sin almacenamiento */ }
+  location.replace('https://velas.micapi.com/app/#traer=' + encodeURIComponent(raw));
+}
+</script>
+</body>
+</html>

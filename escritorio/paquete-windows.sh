@@ -5,7 +5,7 @@
 #
 # La identidad es la del producto en el Centro de partners (Administración de productos →
 # Identidad del producto) y no cambia nunca. La dirección sí va dentro del paquete: cambiarla es
-# otro envío, y quien ya la tenía instalada arranca sin lo guardado.
+# otro envío, y como lo guardado es de cada dirección, abre con ?tienda= para traerlo (app.js, «Mudanza»).
 #
 # Solo hace falta otro paquete si cambia el nombre, el ícono o la dirección: el sitio se actualiza
 # solo. Cada envío pide una versión mayor que la anterior, y el paquete clásico (Windows 10 viejos)
@@ -13,7 +13,7 @@
 #   ./escritorio/paquete-windows.sh 1.0.3
 set -eu
 VERSION="${1:-1.0.1}"
-SITIO="${VELAS_SITIO:-https://velas.andino.trade/}"
+SITIO="${VELAS_SITIO:-https://velas.micapi.com/app/}"
 OUT="${SALIDA:-$(dirname "$(readlink -f "$0")")/../dist/tienda-windows/paquete}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -27,10 +27,14 @@ if parche < 1:
     sys.exit('la versión debe terminar en 1 o más: el paquete clásico lleva la anterior')
 clasica = f'{mayor}.{menor}.{parche - 1}'
 manifiesto = json.load(open(tmp + '/manifest.json', encoding='utf-8'))
+# Abre con ?tienda=: la primera vez trae lo guardado en velas.andino.trade (app.js, «Mudanza»).
+inicio = sitio + '?tienda=windows'
+manifiesto['start_url'] = inicio
 json.dump({
     'name': manifiesto.get('short_name') or manifiesto['name'],
     'packageId': 'MiCapiS.A.S.Velas',
     'url': sitio,
+    'startUrl': inicio,
     'version': version,
     'allowSigning': True,
     'publisher': {'displayName': 'MiCapi S.A.S.',

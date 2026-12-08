@@ -1,6 +1,34 @@
 // Velas: gráfica liviana con medias móviles, Squeeze Momentum y ADX sobre datos públicos de Binance.
 (() => {
   'use strict';
+  // ---------- Mudanza de velas.andino.trade ----------
+  // Hasta diciembre de 2026 las apps de Play y de Microsoft Store abrían velas.andino.trade, y lo
+  // guardado (que es de cada dirección) quedó allá. Las de ahora abren aquí con ?tienda= y, la primera
+  // vez, pasan por mudanza.html de allá, que las devuelve con lo suyo en #traer=. Lo de allá manda,
+  // porque es lo que la app mostraba antes de actualizarse (y esta guarda apenas abre, aunque no se
+  // haya tocado nada); lo que hubiera aquí queda en velas.cfg.antes-de-mudanza. #traer= solo se toma
+  // si la ida salió de esta misma pestaña (sessionStorage), no de un enlace armado afuera.
+  const VIEJA = 'https://velas.andino.trade/mudanza.html';
+  try {
+    if (location.hash.startsWith('#traer=') && sessionStorage.getItem('velas.mudanza.ida')) {
+      sessionStorage.removeItem('velas.mudanza.ida');
+      const raw = decodeURIComponent(location.hash.slice(7));
+      let ok = false; try { const o = JSON.parse(raw); ok = !!o && typeof o === 'object'; } catch { /* vacío o ilegible: no se trae */ }
+      if (ok) {
+        const antes = localStorage.getItem('velas.cfg.v1');
+        if (antes && antes !== raw) localStorage.setItem('velas.cfg.antes-de-mudanza', antes);
+        localStorage.setItem('velas.cfg.v1', raw);
+      }
+      localStorage.setItem('velas.mudanza', new Date().toISOString());
+      history.replaceState(null, '', location.pathname + location.search);
+    } else if (location.hostname === 'velas.micapi.com' && navigator.onLine && !localStorage.getItem('velas.mudanza')
+      && (/[?&]tienda=/.test(location.search) || document.referrer.startsWith('android-app://com.micapi.velas'))) {
+      sessionStorage.setItem('velas.mudanza.ida', '1');
+      location.replace(VIEJA);
+      return;
+    }
+  } catch { /* sin almacenamiento: no hay nada que traer ni dónde guardarlo */ }
+
   const LWC = LightweightCharts;
   const $ = (id) => document.getElementById(id);
 
