@@ -149,14 +149,16 @@ def fetch_chart(symbol, yinterval, query, now=None):
     return res[0]
 
 
-_search_gate = threading.BoundedSemaphore(2)  # búsquedas a la vez; la tercera no hace fila
+_search_gate = threading.BoundedSemaphore(2)  # búsquedas a la vez: la mitad del turno de Yahoo
+SEARCH_WAIT = 3.0                             # lo que una búsqueda espera su turno antes de rendirse
 
 
 def fetch_search(q):
     """Lo que el buscador de Yahoo conoce por símbolo o por nombre, en su orden. Las búsquedas
-    comparten con las velas el turno de Yahoo: con dos en curso la siguiente falla de una vez (la app
-    se queda con lo que ya sabe) en vez de encolarse delante de las velas."""
-    if not _search_gate.acquire(blocking=False):
+    comparten con las velas el turno de Yahoo y no pueden ocuparlo entero: van de a dos. Quien
+    teclea manda una por letra y cada una tarda más que la pausa entre letras, así que las demás
+    esperan su turno (poco: la que no lo consigue falla y la app se queda con lo que ya sabe)."""
+    if not _search_gate.acquire(timeout=SEARCH_WAIT):
         raise Upstream('búsquedas ocupadas')
     try:
         path = '/v1/finance/search?q=%s&quotesCount=10&newsCount=0&listsCount=0&enableFuzzyQuery=false' % urllib.parse.quote(q, safe='')

@@ -236,13 +236,22 @@ class Search(unittest.TestCase):
         self.assertEqual(api.parse_search(raros), [['OK', '', '', 'EQUITY']])
         self.assertEqual(api.parse_search({'quotes': 1}), [])
 
-    def test_las_busquedas_no_hacen_fila(self):
+    def test_las_busquedas_van_de_a_dos_y_la_tercera_espera_su_turno(self):
+        import threading
+        real, wait = api.yahoo, api.SEARCH_WAIT
+        api.yahoo = lambda path, pick: ['ok']
         self.assertTrue(api._search_gate.acquire(blocking=False))
         self.assertTrue(api._search_gate.acquire(blocking=False))
         try:
-            with self.assertRaises(api.Upstream):   # dos en curso: la tercera falla de una vez, sin llamar a Yahoo
+            api.SEARCH_WAIT = 0.05
+            with self.assertRaises(api.Upstream):   # el turno no llega a tiempo: se rinde sin llamar a Yahoo
                 api.fetch_search('appl')
+            api.SEARCH_WAIT = 5
+            threading.Timer(0.05, api._search_gate.release).start()
+            self.assertEqual(api.fetch_search('appl'), ['ok'])  # se libera un turno: la que esperaba pasa
+            self.assertTrue(api._search_gate.acquire(blocking=False))
         finally:
+            api.yahoo, api.SEARCH_WAIT = real, wait
             api._search_gate.release()
             api._search_gate.release()
 

@@ -11,7 +11,7 @@ const BOLSA = [
   ['RKLB', 'Rocket Lab Corporation', 'NASDAQ', 'EQUITY'], ['RKLX', 'Defiance Daily Target 2X Long RKLB ETF', 'NASDAQ', 'ETF'],
   ['F', 'Ford Motor Company', 'NYSE', 'EQUITY'], ['KO', 'The Coca-Cola Company', 'NYSE', 'EQUITY'], ['GOLD', 'Gold Feb 27', 'COMEX', 'FUTURE'],
   ['PENGU-USD', 'Pudgy Penguins USD', 'CCC', 'CRYPTOCURRENCY'], ['NOPE-USD', 'No está en Binance USD', 'CCC', 'CRYPTOCURRENCY'],
-  ['ETH=F', 'Ethereum Dec 26', 'CME', 'FUTURE'], ['A/B', 'símbolo imposible', 'X', 'EQUITY'], ['7203.T', 'トヨタ自動車', 'Tokyo', 'EQUITY'],
+  ['ETH=F', 'Ethereum Dec 26', 'CME', 'FUTURE'], ['A/B', 'símbolo imposible', 'X', 'EQUITY'], ['7203.T', 'トヨタ自動車', 'Tokyo', 'EQUITY'], ['RTRY', 'Reintenta Corp', 'NYSE', 'EQUITY'],
 ];
 // Antes que la app: api/search contesta lo de BOLSA que empiece por lo escrito o lo lleve en el nombre.
 const FAKE = `(() => {
@@ -22,6 +22,7 @@ const FAKE = `(() => {
     if (!m) return real(u, o);
     const q = decodeURIComponent(m[1]);
     window.buscadas.push(q);
+    if (q === 'reintenta' && window.buscadas.filter((x) => x === q).length === 1) return Promise.resolve(new Response('{"code":502}', { status: 502 })); // el servidor, ocupado la primera vez
     const rows = BOLSA.filter((r) => r[0].toLowerCase().startsWith(q) || r[1].toLowerCase().includes(q));
     return new Promise((go) => setTimeout(() => go(new Response(JSON.stringify({ rows }))), 250));
   };
@@ -182,6 +183,14 @@ try {
     await b.key('Escape', 'Escape', 27);
     await b.type('simbolo imp'); await b.sleep(600);
     ok('un símbolo imposible que mande el servidor no se pinta', (await t.ids()).length === 0, J(await t.ids()));
+    await b.key('Escape', 'Escape', 27);
+
+    // Si el servidor no contesta a la primera, la app vuelve a preguntar una vez.
+    await b.type('reintenta'); await b.sleep(500);
+    ok('si la bolsa no contesta, la lista sigue con lo que ya se sabe', (await t.ids()).length === 0 && (await b.eval(`buscadas.filter((x) => x === 'reintenta').length`)) === 1);
+    ok('…y un segundo intento la trae', await t.until(async () => (await t.ids()).includes('$RTRY'), 3000) && (await b.eval(`buscadas.filter((x) => x === 'reintenta').length`)) === 2, J(await t.ids()));
+    await b.sleep(1500);
+    ok('…sin seguir preguntando', (await b.eval(`buscadas.filter((x) => x === 'reintenta').length`)) === 2);
     await b.key('Escape', 'Escape', 27);
 
     // Pestaña nueva, clic fuera, y la R.

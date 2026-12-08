@@ -1113,9 +1113,10 @@
 
   // Lo que la bolsa contestó a cada búsqueda: lo escrito → [[símbolo, nombre, bolsa, clase]…].
   const found = new Map(), asking = new Map();
+  const known = (text) => { const [Q, only] = parseQ(text); return !Q || only === 3 || found.has(Q.toLowerCase()); }; // no hay qué preguntar, o ya contestó
   function ask(text) { // pregunta por lo escrito (una vez) → promesa que termina cuando contestó o no pudo
-    const [Q, only] = parseQ(text), q = Q.toLowerCase();
-    if (!q || only === 3 || found.has(q)) return Promise.resolve();
+    const q = parseQ(text)[0].toLowerCase();
+    if (known(text)) return Promise.resolve();
     if (!asking.has(q)) {
       asking.set(q, fetch(`${API}/search?q=${encodeURIComponent(q)}`, AbortSignal.timeout ? { signal: AbortSignal.timeout(2500) } : {})
         .then((r) => (r.ok ? r.json() : null))
@@ -1240,8 +1241,15 @@
       if (!sug || sug.inp !== inp) { sugHide(); sug = { inp, pick, rows: [], i: 0, moved: false, timer: 0 }; }
       const s = sug;
       s.moved = false; paint(s);
-      clearTimeout(s.timer); // la bolsa, cuando se deja de teclear un instante
-      s.timer = setTimeout(() => ask(inp.value).then(() => { if (sug === s) paint(s); }), 150);
+      // La bolsa, cuando se deja de teclear un instante. Si no contesta (el servidor atiende de a
+      // dos búsquedas) y lo escrito sigue igual, un segundo intento.
+      const look = (v, again) => ask(v).then(() => {
+        if (sug !== s) return;
+        paint(s);
+        if (again && inp.value === v && !known(v)) s.timer = setTimeout(() => look(v, false), 900);
+      });
+      clearTimeout(s.timer);
+      s.timer = setTimeout(() => look(inp.value, true), 150);
     });
     inp.addEventListener('keydown', (e) => {
       const s = sug && sug.inp === inp ? sug : null, d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
