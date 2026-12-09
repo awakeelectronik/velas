@@ -33,14 +33,14 @@ manifiesto['start_url'] = inicio
 json.dump({
     'name': manifiesto.get('short_name') or manifiesto['name'],
     'packageId': 'MiCapiS.A.S.Velas',
-    'url': sitio,
+    'url': inicio,  # el servicio toma de aquí el start-url del paquete (startUrl lo ignora)
     'startUrl': inicio,
     'version': version,
     'allowSigning': True,
     'publisher': {'displayName': 'MiCapi S.A.S.',
                   'commonName': 'CN=E7238839-3348-4477-8760-88234FB47CD1'},
     'generateModernPackage': True,
-    'classicPackage': {'generate': True, 'version': clasica, 'url': sitio},
+    'classicPackage': {'generate': True, 'version': clasica, 'url': inicio},
     'edgeHtmlPackage': {'generate': False},
     'manifestUrl': sitio + 'manifest.webmanifest',
     'manifest': manifiesto,
