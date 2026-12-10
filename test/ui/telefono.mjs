@@ -159,6 +159,32 @@ async function suite({ w, h, dpr }, port) {
     await b.tap('#drawDel'); s = await st();
     ok(`${T} ✕ borra el dibujo seleccionado`, s.draws === 6, J(s));
 
+    // ---- con el dedo, la cruz sigue al punto que se pone o se mueve (el dedo lo tapa) ----
+    await b.eval(`(() => { const c = velas.chart, clear = c.clearCrosshairPosition.bind(c); c.subscribeCrosshairMove((p) => { window.__cx = p.point ? { y: p.point.y, t: p.time } : null; }); c.clearCrosshairPosition = () => { window.__cx = null; clear(); }; })()`); // quitarla no avisa a los suscritos
+    const cx = () => b.eval(`window.__cx || null`);
+    const fp = await b.eval(`(() => { const d = velas.draw.list.find((x) => x.k === 'ret'), g = velas.draw.geom(d), r = ${R}; return { x: r.left + g.x1, y: r.top + g.y1 }; })()`);
+    await b.tap(fp); await b.sleep(150);
+    ok(`${T} tocar el punto de un Fibonacci lo selecciona`, await b.eval(`!!velas.draw.sel && velas.draw.sel.k === 'ret'`), await b.eval(`velas.draw.sel && velas.draw.sel.k`));
+    await b.touch('touchStart', [{ x: fp.x, y: fp.y }]);
+    for (let k = 1; k <= 8; k++) await b.touch('touchMove', [{ x: fp.x - k, y: fp.y + 5 * k }]);
+    await b.sleep(150);
+    let c1 = await cx();
+    const py = await b.eval(`velas.series.candle.priceToCoordinate(velas.draw.sel.p1)`);
+    await b.touch('touchEnd', []); await b.sleep(200);
+    let c2 = await cx();
+    ok(`${T}    al arrastrar su punto, la cruz marca el precio donde queda`, c1 && c1.t != null && Math.abs(c1.y - py) < 1.5, J({ c1, py }));
+    ok(`${T}    y al soltar se quita`, c2 === null, J(c2));
+    await b.tap('#tools [data-tool="line"]');
+    const nq = { x: fp.x + 60, y: fp.y - 60 };
+    await b.touch('touchStart', [{ x: nq.x, y: nq.y }]);
+    for (let k = 1; k <= 8; k++) await b.touch('touchMove', [{ x: nq.x + 4 * k, y: nq.y + 6 * k }]);
+    await b.sleep(150);
+    c1 = await cx();
+    await b.touch('touchEnd', []); await b.sleep(200);
+    c2 = await cx();
+    ok(`${T}    y al trazar uno nuevo, también`, c1 && c1.t != null && c2 === null && await b.eval(`velas.draw.list.length`) === 7, J({ c1, c2 }));
+    await b.tap('#drawDel');
+
     // ---- el cursor (dedo quieto) también da la fecha a futuro ----
     await b.eval(`velas.chart.subscribeCrosshairMove((p) => { window.__ct = p.time; })`);
     const fut = await b.eval(`(() => { const r = ${R}, n = velas.data.t.length, ts = velas.chart.timeScale(); return { x0: r.left + ts.logicalToCoordinate(n - 6), x1: r.left + ts.logicalToCoordinate(n + 2), y: r.top + r.height * 0.75, t: velas.data.t[n - 1] + 3 * 14400, w: r.width }; })()`);

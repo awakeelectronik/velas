@@ -1976,6 +1976,28 @@
     const on = !(tool || grab);
     chart.applyOptions({ handleScroll: { pressedMouseMove: on, horzTouchDrag: on, vertTouchDrag: on }, handleScale: { pinch: on } });
   }
+  // Con el dedo la librería no pinta la cruz al arrastrar, y el dedo tapa el punto: mientras se pone
+  // o se mueve uno, la cruz va donde queda, con su precio en el eje, para llevarlo al máximo o al
+  // mínimo de una vela como se hace con el ratón.
+  let crossed = false;
+  function crossAt(e, t, p) {
+    if (e.pointerType === 'mouse') return;
+    const i = t == null ? -1 : logicalOf(t), n = D.t.length;
+    if (i < 0 || p == null || !isFinite(p)) { uncross(); return; }
+    chart.setCrosshairPosition(p, i < n ? D.t[i] : futAt(i - n) / 1000 + shiftFor(cfg.interval), candleS);
+    crossed = true;
+  }
+  function uncross() { if (crossed) { crossed = false; chart.clearCrosshairPosition(); } }
+  function crossDraft(e, n) { const d = draft, k = POS[d.k] ? 1 : n; crossAt(e, d['t' + k], d['p' + k]); }
+  function crossGrab(e, p) { // el punto que mueve el dedo
+    const d = grab.d, part = grab.part;
+    if (part === 'p1' || part === 'p2') crossAt(e, d['t' + part[1]], d['p' + part[1]]);
+    else if (part === 'tp') crossAt(e, d.t1, d.p2);
+    else if (part === 'sl') crossAt(e, d.t1, d.sl);
+    else if (part === 'end') crossAt(e, d.t2, d.p1);
+    else if (d.k === 'hline') crossAt(e, secOf(Math.round(chart.timeScale().coordinateToLogical(p.x))), d.p1);
+    else uncross();
+  }
 
   // Opciones del dibujo seleccionado. Lo que se le cambie a uno (salvo las temporalidades y lo
   // escrito) queda en cfg.drawDef y es como nace el siguiente de su clase.
@@ -2077,6 +2099,7 @@
       }
       if (POS[d.k]) d.sl = candleS.coordinateToPrice(candleS.priceToCoordinate(o.sl) + dy);
     }
+    crossGrab(e, p);
     redraw();
   }
 
@@ -2135,6 +2158,7 @@
         if (POS[tool]) Object.assign(draft, posAt(tool, p, e));
         draftSecond = !!(ONE_POINT[tool] || POS[tool]); // las de un solo punto (y la posición) quedan puestas al soltar
       }
+      crossDraft(e, draftSecond ? 2 : 1);
       redraw();
       return;
     }
@@ -2155,7 +2179,7 @@
     if (grab) { dragTo(e); return; }
     const over = el.contains(e.target);
     if (draft) {
-      if (press || over) { place(draft, 2, at(e, true), e); redraw(); }
+      if (press || over) { place(draft, 2, at(e, true), e); if (press) crossDraft(e, 2); redraw(); }
       return;
     }
     if (e.pointerType !== 'mouse') return;
@@ -2165,7 +2189,7 @@
   addEventListener('pointerup', (e) => {
     if (!press || !e.isPrimary) return;
     const pr = press, p = at(e, true);
-    press = null;
+    press = null; uncross();
     const still = !p || Math.hypot(p.x - pr.x, p.y - pr.y) < 6;
     if (draft) { if (draftSecond || !still) commitDraft(); return; } // dos clics, o un solo arrastre
     if (grab) { if (grab.moved) save(); grab = null; syncTools(); return; }
@@ -2173,7 +2197,7 @@
   });
   addEventListener('pointercancel', (e) => {
     if (!press || !e.isPrimary) return;
-    press = null;
+    press = null; uncross();
     if (draft && (ONE_POINT[draft.k] || POS[draft.k])) { draft = null; redraw(); } // no llegó a soltarse: no se pone
     if (grab) { Object.assign(grab.d, grab.o); grab = null; syncTools(); }
   });
