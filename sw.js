@@ -1,7 +1,7 @@
 // Velas: guarda la cáscara de la app para que abra sin red. Siempre intenta la red primero, así
 // una versión nueva se ve al recargar; los datos (Binance y /api/) no pasan por aquí.
-const CACHE = 'velas-v2';
-const SHELL = ['./', 'app.js', 'indicators.js', 'vendor/lightweight-charts.standalone.production.js', 'manifest.webmanifest', 'icons/icon-192.png'];
+const CACHE = 'velas-v3';
+const SHELL = ['./', 'app.js', 'i18n.js', 'indicators.js', 'vendor/lightweight-charts.standalone.production.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 // La cáscara se guarda al instalar: así abre sin red desde la primera visita y no desde la segunda.
 self.addEventListener('install', (e) => {
   self.skipWaiting();

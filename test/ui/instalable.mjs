@@ -35,10 +35,10 @@ try {
     ok('barra de estado del color de la app y página a pantalla completa', head.theme === '#0d1117' && /viewport-fit=cover/.test(head.vp) && touchOk && !!head.manifest, J(head));
     const sw = await b.eval(`navigator.serviceWorker.ready.then((r) => ({ state: r.active && r.active.state, scope: r.scope, script: r.active && r.active.scriptURL, controlled: !!navigator.serviceWorker.controller }))`);
     ok('el service worker queda activo y a cargo de la página', sw.state === 'activated' && sw.scope === new URL('.', man.result.url).href && /sw\.js$/.test(sw.script) && sw.controlled, J(sw));
-    const cached = await b.eval(`caches.open('velas-v2').then((c) => c.keys()).then((ks) => ks.map((k) => k.url.replace(${J(new URL('.', url).href)}, './')).sort())`);
-    const need = ['./', './app.js', './indicators.js', './manifest.webmanifest', './icons/icon-192.png', './vendor/lightweight-charts.standalone.production.js'];
+    const cached = await b.eval(`caches.open('velas-v3').then((c) => c.keys()).then((ks) => ks.map((k) => k.url.replace(${J(new URL('.', url).href)}, './')).sort())`);
+    const need = ['./', './app.js', './i18n.js', './indicators.js', './manifest.webmanifest', './icons/icon-192.png', './vendor/lightweight-charts.standalone.production.js'];
     ok('la cáscara queda guardada desde la primera visita', need.every((u) => cached.includes(u)), J(cached));
-    ok('   y solo usa su propia caché', J(await b.eval(`caches.keys()`)) === J(['velas-v2']), J(await b.eval(`caches.keys()`)));
+    ok('   y solo usa su propia caché', J(await b.eval(`caches.keys()`)) === J(['velas-v3']), J(await b.eval(`caches.keys()`)));
     await b.eval(`velas.tabs.open('ETHUSDT')`); await b.sleep(2500);
     ok('   (con red: dos pestañas abiertas y velas en pantalla)', await b.eval(`velas.cfg.tabs.length === 2 && velas.data.ms.length > 500`));
   } finally { await b.close(); }

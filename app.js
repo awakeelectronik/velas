@@ -29,6 +29,9 @@
     }
   } catch { /* sin almacenamiento: no hay nada que traer ni dónde guardarlo */ }
 
+  // Textos en el idioma de quien mira (i18n.js); sin él, en español.
+  const I18N = window.I18N || { lang: 'es', t: (s, v) => (v ? s.replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m)) : s), orig: (s) => s, set: () => {} };
+  const tr = I18N.t, EN = I18N.lang === 'en';
   const LWC = LightweightCharts;
   const $ = (id) => document.getElementById(id);
 
@@ -37,7 +40,7 @@
   // las de Binance. Las que la fuente no da se arman sumando velas de una que sí (ver "Agregar").
   const BASE_IVS = ['1m', '5m', '15m', '1h', '4h', '1d', '1w', '1M', '1y'];
   const UNIT_MS = { m: 6e4, h: 36e5, d: 864e5, w: 6048e5, M: 2629746e3, y: 31556952e3 }; // mes y año: promedio
-  const UNIT_TXT = { m: 'm', h: 'h', d: 'D', w: 'S', M: 'M', y: 'A' };
+  const UNIT_TXT = { m: 'm', h: 'h', d: 'D', w: EN ? 'W' : 'S', M: 'M', y: EN ? 'Y' : 'A' }; // S semana, A año; en inglés W y Y
   const IV_RE = /^([1-9]\d{0,2})([mhdwMy])$/;
   const ivOk = (iv) => typeof iv === 'string' && IV_RE.test(iv);
   const ivN = (iv) => +iv.slice(0, -1), ivU = (iv) => iv.slice(-1);
@@ -45,11 +48,11 @@
   const ivLabel = (iv) => ivN(iv) + UNIT_TXT[ivU(iv)];
   const byLen = (a, b) => ivMs(a) - ivMs(b);
   // Lo que se escribe a mano → temporalidad, o null. "45" = 45 minutos; m minuto y M mes, como en
-  // TradingView; también min, h, d, s (semana), mes y a (año). Se reduce: 120m es 2h y 12M es 1A.
+  // TradingView; también min, h, d, s (semana), mes y a (año), y en inglés w, mo e y. Se reduce: 120m es 2h y 12M es 1A.
   function parseIv(text) {
     const m = /^\s*(\d{1,4})\s*([a-zA-Z]*)\s*$/.exec(text || '');
     if (!m || !+m[1]) return null;
-    const w = m[2], u = !w || w === 'm' || /^min/i.test(w) ? 'm' : w === 'M' || /^mes/i.test(w) ? 'M'
+    const w = m[2], u = !w || w === 'm' || /^min/i.test(w) ? 'm' : w === 'M' || /^m(es|o)/i.test(w) ? 'M'
       : /^h/i.test(w) ? 'h' : /^d/i.test(w) ? 'd' : /^[sw]/i.test(w) ? 'w' : /^[ay]/i.test(w) ? 'y' : null;
     if (!u) return null;
     let n = +m[1], k = u;
@@ -159,12 +162,12 @@
   function cleanLists(raw) { // la lista guardada, sin basura ni repetidos
     const seen = new Set();
     return raw.filter((l) => l && typeof l.name === 'string').map((l) => ({
-      name: l.name.trim().slice(0, 40) || 'Lista', open: l.open !== false,
+      name: l.name.trim().slice(0, 40) || tr('Lista'), open: l.open !== false,
       items: (Array.isArray(l.items) ? l.items : []).filter((x) => typeof x === 'string' && SYM_RE.test(x) && !seen.has(x) && seen.add(x)),
     }));
   }
   function seedLists(oldFavs) { // primera vez: la lista inicial más los favoritos que ya hubiera
-    const lists = SEED.map(([name, items]) => ({ name, open: true, items: [...items] }));
+    const lists = SEED.map(([name, items]) => ({ name: tr(name), open: true, items: [...items] }));
     const have = new Set(lists.flatMap((l) => l.items));
     for (const x of oldFavs) if (typeof x === 'string' && SYM_RE.test(x) && !have.has(x)) lists[x.endsWith('.P') || x[0] === '$' ? 1 : 3].items.push(x);
     return lists;
@@ -276,7 +279,7 @@
     rightPriceScale: { borderColor: '#222a36' },
     // Las velas vacías del futuro (ver "El futuro") ya ocupan su lugar en el eje: que una vela nueva caiga en una de ellas también corre la vista.
     timeScale: { borderColor: '#222a36', timeVisible: true, secondsVisible: false, rightOffset: 6, allowShiftVisibleRangeOnWhitespaceReplacement: true },
-    localization: { locale: 'es' },
+    localization: { locale: EN ? 'en-US' : 'es' },
   });
 
   const quiet = { priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false };
@@ -354,7 +357,7 @@
     const c = D.c[i], prev = i > 0 ? D.c[i - 1] : D.o[i];
     const pct = ((c - prev) / prev) * 100;
     lg.title.textContent = `${label(cfg.symbol)}${meta && meta.exchange ? ' · ' + meta.exchange : ''} · ${ivLabel(cfg.interval)}`;
-    lg.ohlc.textContent = `A ${fmt(D.o[i], precision)}  Máx ${fmt(D.h[i], precision)}  Mín ${fmt(D.l[i], precision)}  C ${fmt(c, precision)}`;
+    lg.ohlc.textContent = tr('A {o}  Máx {h}  Mín {l}  C {c}', { o: fmt(D.o[i], precision), h: fmt(D.h[i], precision), l: fmt(D.l[i], precision), c: fmt(c, precision) });
     lg.ohlc.className = c >= D.o[i] ? 'up' : 'down';
     lg.chg.textContent = `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
     lg.chg.className = pct >= 0 ? 'up' : 'down';
@@ -370,7 +373,7 @@
     lg.sqzVal.textContent = fmt(v, sqzPrecision);
     lg.sqzVal.style.color = v === v ? COL.sqz[Ind.squeezePhase(I.sqz.val, i)] : '';
     const st = I.sqz.state[i];
-    lg.sqzState.textContent = STATE_TXT[st] ? `● ${STATE_TXT[st]}` : '';
+    lg.sqzState.textContent = STATE_TXT[st] ? `● ${tr(STATE_TXT[st])}` : '';
     lg.sqzState.style.color = COL.state[st] || '';
 
     const a = I.adx.adx[i], ap = i > 0 ? I.adx.adx[i - 1] : NaN;
@@ -582,20 +585,20 @@
   // Con `probe` (se está tanteando un símbolo escrito) un fallo de red no avisa ni reintenta.
   async function load(symbol, interval, probe) {
     const my = ++loadSeq;
-    setStatus('wait', 'cargando');
+    setStatus('wait', tr('cargando'));
     let rows;
     try { rows = await fetchBars(symbol, interval); }
     catch (e) {
       if (my !== loadSeq) return false;
-      if (e.badIv) { liveStatus(); toast(`${ivLabel(interval)} no se puede armar para ${label(symbol)}.`); return false; }
-      if (e.badSymbol || probe) { liveStatus(); if (!probe) toast(`No encontré ${label(symbol)}.`); return e.badSymbol ? false : null; }
-      setStatus('err', 'sin conexión');
-      toast('No pude traer las velas. Reintento en 5 s.');
+      if (e.badIv) { liveStatus(); toast(tr('{iv} no se puede armar para {sym}.', { iv: ivLabel(interval), sym: label(symbol) })); return false; }
+      if (e.badSymbol || probe) { liveStatus(); if (!probe) toast(tr('No encontré {sym}.', { sym: label(symbol) })); return e.badSymbol ? false : null; }
+      setStatus('err', tr('sin conexión'));
+      toast(tr('No pude traer las velas. Reintento en 5 s.'));
       setTimeout(() => { if (my === loadSeq) load(symbol, interval); }, 5000);
       return null;
     }
     if (my !== loadSeq) return false;
-    if (!rows.length) { liveStatus(); if (!probe) toast(`No encontré ${label(symbol)}.`); return false; }
+    if (!rows.length) { liveStatus(); if (!probe) toast(tr('No encontré {sym}.', { sym: label(symbol) })); return false; }
     meta = rows.meta || null;
     if (meta && meta.name) cfg.names[symbol] = meta.name;
     const tab = cfg.tabs[cfg.tab]; // una carga pedida desde otra pestaña no llega hasta aquí: cambiar de pestaña la descarta
@@ -649,7 +652,7 @@
     if (gone()) return null;
     if (id) return openId(id);
     if (!tries.length) return null;
-    toast(down ? 'No pude consultar. Revisa la conexión.' : `No encontré ${typed.replace(/^\$/, '')} en Binance ni en la bolsa.`);
+    toast(down ? tr('No pude consultar. Revisa la conexión.') : tr('No encontré {sym} en Binance ni en la bolsa.', { sym: typed.replace(/^\$/, '') }));
     syncBar();
     return null;
   }
@@ -801,9 +804,9 @@
   let pollTimer = 0, pollFails = 0;
   function armPoll(ms) { clearTimeout(pollTimer); pollTimer = setTimeout(poll, ms); }
   function pollStatus() {
-    if (!meta || !meta.open) { setStatus('', 'mercado cerrado'); return; }
+    if (!meta || !meta.open) { setStatus('', tr('mercado cerrado')); return; }
     const lag = Math.round((Date.now() - meta.at) / 60000); // desde el último negocio
-    if (lag >= 3) setStatus('wait', `dato de hace ${lag} min`); else setStatus('live', 'en vivo');
+    if (lag >= 3) setStatus('wait', tr('dato de hace {n} min', { n: lag })); else setStatus('live', tr('en vivo'));
   }
   async function poll() {
     const my = gen, n = D.ms.length;
@@ -818,15 +821,15 @@
       pollFails = 0; pollStatus();
     } catch {
       if (my !== gen) return;
-      if (++pollFails >= 2) setStatus('wait', 'reconectando');
+      if (++pollFails >= 2) setStatus('wait', tr('reconectando'));
     }
     armPoll(pollFails || (meta && meta.open) ? 5000 : 60000);
   }
   function liveStatus() { // estado de la conexión del símbolo que está en pantalla
-    if (!D.ms.length) setStatus('wait', 'sin datos');
+    if (!D.ms.length) setStatus('wait', tr('sin datos'));
     else if (!marketOf(cfg.symbol).ws) pollStatus();
-    else if (ws && ws.readyState === 1) setStatus('live', 'en vivo');
-    else setStatus('wait', 'reconectando');
+    else if (ws && ws.readyState === 1) setStatus('live', tr('en vivo'));
+    else setStatus('wait', tr('reconectando'));
   }
 
   // ---------- Datos: stream en vivo ----------
@@ -849,7 +852,7 @@
     let opened = false;
     s.onopen = () => {
       opened = true; wsRetry = 0; lastMsg = Date.now();
-      setStatus('live', 'en vivo');
+      setStatus('live', tr('en vivo'));
       if (wasDown) { wasDown = false; resync(); }
     };
     s.onmessage = (ev) => {
@@ -862,7 +865,7 @@
       if (ws !== s) return;
       ws = null; wasDown = true;
       if (!opened) wsHost++;
-      setStatus('wait', 'reconectando');
+      setStatus('wait', tr('reconectando'));
       wsTimer = setTimeout(connect, Math.min(30000, 1000 * 2 ** wsRetry++));
     };
   }
@@ -939,7 +942,7 @@
     const list = [...new Set([...barIvs(), cfg.interval])].sort(byLen);
     $('ivs').replaceChildren(...list.map((iv) => {
       const b = mk('button', iv === cfg.interval ? 'on' : '', ivLabel(iv)); b.type = 'button'; b.dataset.iv = iv;
-      if (!barIvs().includes(iv)) { b.classList.add('tmp'); b.title = 'Sin guardar: "+" para dejarla en la barra'; }
+      if (!barIvs().includes(iv)) { b.classList.add('tmp'); b.title = tr('Sin guardar: "+" para dejarla en la barra'); }
       return b;
     }));
     $('ivAdd').classList.toggle('on', !ivBox.hidden);
@@ -954,11 +957,11 @@
     if (ivBox.hidden) return;
     const iv = cfg.interval, mine = cfg.ivs.includes(iv), sv = $('ivSave');
     sv.hidden = BASE_IVS.includes(iv);
-    sv.textContent = mine ? `Quitar ${ivLabel(iv)} de la barra` : `Guardar ${ivLabel(iv)} en la barra`;
+    sv.textContent = tr(mine ? 'Quitar {iv} de la barra' : 'Guardar {iv} en la barra', { iv: ivLabel(iv) });
     sv.dataset.act = mine ? 'drop' : 'keep';
     $('ivSaved').replaceChildren(...cfg.ivs.slice().sort(byLen).map((x) => {
       const c = mk('span', 'chip'), go = mk('button', x === iv ? 'on' : '', ivLabel(x)), del = mk('button', 'del', '×');
-      go.type = del.type = 'button'; go.dataset.iv = del.dataset.drop = x; del.title = `Quitar ${ivLabel(x)} de la barra`;
+      go.type = del.type = 'button'; go.dataset.iv = del.dataset.drop = x; del.title = tr('Quitar {iv} de la barra', { iv: ivLabel(x) });
       c.append(go, del); return c;
     }));
     $('ivSavedRow').hidden = !cfg.ivs.length;
@@ -982,8 +985,8 @@
   $('ivForm').addEventListener('submit', (e) => {
     e.preventDefault();
     const iv = parseIv(ivIn.value);
-    if (!iv) { toast('Escribe un número y su unidad: 45m, 2h, 3D, 2S, 6M, 2A.'); return; }
-    if (!planOf(cfg.symbol, iv)) { toast(`${ivLabel(iv)} no se puede armar para ${label(cfg.symbol)}.`); return; }
+    if (!iv) { toast(tr('Escribe un número y su unidad: 45m, 2h, 3D, 2S, 6M, 2A.')); return; }
+    if (!planOf(cfg.symbol, iv)) { toast(tr('{iv} no se puede armar para {sym}.', { iv: ivLabel(iv), sym: label(cfg.symbol) })); return; }
     ivIn.value = ''; ivIn.blur();
     if (iv !== cfg.interval) load(cfg.symbol, iv);
   });
@@ -1140,7 +1143,8 @@
       if (had) { had.name = had.name || name; had.tag = had.tag || tag; return; }
       const raw = rawOf(id), key = short(id);
       if (kind !== 1) { name = name || COINS[key] || (kind === 3 && NAMES['$' + key]) || ''; tag = kind === 3 ? 'Perpetuo' : 'Cripto'; } // el perpetuo de una acción lleva su nombre
-      const tier = raw === Q || key === Q || raw === usdT ? 0 : raw.replace(/^\^/, '').startsWith(Q) ? 1 : qn.length > 1 && name && ` ${norm(name)}`.includes(` ${qn}`) ? 2 : far ? 3 : -1;
+      const named = (x) => x && ` ${norm(x)}`.includes(` ${qn}`); // en inglés vale también el nombre en español del menú Acciones ("petroleo")
+      const tier = raw === Q || key === Q || raw === usdT ? 0 : raw.replace(/^\^/, '').startsWith(Q) ? 1 : qn.length > 1 && (named(name) || named(NAMES_ES[id])) ? 2 : far ? 3 : -1;
       if (tier < 0) return;
       const g = kind === 2 && !tier ? 0 : kind; // un par escrito entero (ETHBTC) vale como la cripto en USDT
       if (!tier) pop = raw === usdT ? 0 : raw === Q ? 1 : 2; // entre los iguales: el mismo orden en que se tantean
@@ -1195,7 +1199,7 @@
       const e = mk('div', 'sg'), tk = e.appendChild(mk('span', 'tk')), t = short(r.id);
       e.id = `sg${i}`; e.dataset.s = r.id; e.setAttribute('role', 'option'); e.title = [r.id, r.name].filter(Boolean).join(' · ');
       tk.append(mk('b', '', t.slice(0, r.hl)), t.slice(r.hl));
-      e.append(mk('span', 'nm', r.name), mk('span', 'tg', r.tag || 'Bolsa'));
+      e.append(mk('span', 'nm', r.name), mk('span', 'tg', tr(r.tag || 'Bolsa')));
       if (r.fav) e.append(mk('span', 'st', '★'));
       return e;
     }));
@@ -1275,16 +1279,24 @@
   // ---------- Lista de seguimiento ----------
   // cfg.lists = [{ name, open, items: [símbolo…] }]. Un símbolo vive en una sola sección.
   const listsEl = $('lists'), narrow = matchMedia('(max-width: 760px)');
-  const NAMES = {}, GROUP = {}; // nombre y grupo de lo que trae el menú Acciones
-  for (const o of $('mkt').options) if (o.value) { NAMES[o.value] = o.textContent.split(' · ')[1]; GROUP[o.value] = o.parentElement.label; }
+  // Nombre y grupo de lo que trae el menú Acciones. La página ya puede estar en inglés: el grupo se
+  // guarda en español (es el nombre de la sección donde cae con ☆) y el nombre en español sirve
+  // también para buscar (NAMES_ES).
+  const NAMES = {}, GROUP = {}, NAMES_ES = {};
+  for (const o of $('mkt').options) {
+    if (!o.value) continue;
+    NAMES[o.value] = o.textContent.split(' · ')[1]; GROUP[o.value] = I18N.orig(o.parentElement.label);
+    const es = I18N.orig(o.textContent).split(' · ')[1];
+    if (es !== NAMES[o.value]) NAMES_ES[o.value] = es;
+  }
   const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
   function inList(id) { return cfg.lists.some((l) => l.items.includes(id)); }
   function dropFromLists(id) { for (const l of cfg.lists) { const j = l.items.indexOf(id); if (j >= 0) l.items.splice(j, 1); } }
   function homeSection(id) { // dónde cae un símbolo nuevo al marcarlo con ☆
     const want = GROUP[id] || (id[0] === '$' || id.endsWith('.P') ? 'Acciones' : 'Cripto');
-    let l = cfg.lists.find((x) => sameName(x.name, want));
+    let l = cfg.lists.find((x) => sameName(x.name, want) || sameName(x.name, tr(want))); // la sección en español o en el idioma de ahora
     if (!l && !GROUP[id]) l = cfg.lists[0];
-    if (!l) cfg.lists.push(l = { name: want, open: true, items: [] }); // p. ej. la primera divisa crea "Divisas"
+    if (!l) cfg.lists.push(l = { name: tr(want), open: true, items: [] }); // p. ej. la primera divisa crea "Divisas"
     return l;
   }
   function commitLists() {
@@ -1300,11 +1312,11 @@
       const sec = mk('section', 'sec'); sec.dataset.i = i;
       const hd = sec.appendChild(mk('div', 'hd')); hd.draggable = true;
       hd.append(mk('span', 'car', l.open ? '▾' : '▸'), mk('span', 'nm', l.name),
-        act('add', '+', 'Agregar un símbolo a esta sección'), act('ren', '✎', 'Cambiar el nombre'), act('del', '×', 'Borrar la sección'));
+        act('add', '+', tr('Agregar un símbolo a esta sección')), act('ren', '✎', tr('Cambiar el nombre')), act('del', '×', tr('Borrar la sección')));
       if (l.open) for (const id of l.items) {
         const it = sec.appendChild(mk('div', id === cfg.symbol ? 'it on' : 'it'));
         it.draggable = true; it.dataset.s = id; it.title = id;
-        it.append(mk('span', 'tk', short(id)), mk('span', 'nm', NAMES[id] || cfg.names[id] || ''), act('rm', '×', 'Quitar de la lista'));
+        it.append(mk('span', 'tk', short(id)), mk('span', 'nm', NAMES[id] || cfg.names[id] || ''), act('rm', '×', tr('Quitar de la lista')));
       }
       return sec;
     }));
@@ -1334,7 +1346,7 @@
       if (!l.items.includes(id)) { dropFromLists(id); l.items.push(id); }
       commitLists();
     };
-    const inp = inlineInput(sec, '', 'símbolo o nombre', false, (text) => keep(text && openTyped(text)));
+    const inp = inlineInput(sec, '', tr('símbolo o nombre'), false, (text) => keep(text && openTyped(text)));
     inp.type = 'search'; // como el campo de la barra: sin la barra de autocompletar de Chrome sobre el teclado
     suggest(inp, (id) => keep(openId(id)));
   }
@@ -1343,10 +1355,10 @@
     const hd = listsEl.children[cfg.lists.indexOf(l)].firstChild;
     hd.draggable = false; hd.querySelector('.nm').hidden = true;
     for (const b of hd.querySelectorAll('button')) b.hidden = true;
-    inlineInput(hd, l.name, 'nombre', true, (text) => { if (text) l.name = text.slice(0, 40); commitLists(); });
+    inlineInput(hd, l.name, tr('nombre'), true, (text) => { if (text) l.name = text.slice(0, 40); commitLists(); });
   }
   $('secAdd').addEventListener('click', () => {
-    const l = { name: 'Nueva', open: true, items: [] };
+    const l = { name: tr('Nueva'), open: true, items: [] };
     cfg.lists.push(l); save(); askName(l);
     listsEl.lastChild.scrollIntoView({ block: 'nearest' });
   });
@@ -1362,7 +1374,7 @@
       case 'ren': askName(l); return;
       case 'del':
         if (l.items.length && !b.classList.contains('sure')) { // con símbolos adentro pide un segundo clic
-          b.classList.add('sure'); b.textContent = '¿borrar?';
+          b.classList.add('sure'); b.textContent = tr('¿borrar?');
           setTimeout(() => { b.classList.remove('sure'); b.textContent = '×'; }, 3000);
           return;
         }
@@ -1490,7 +1502,7 @@
   function syncTabs() {
     while (tabList.children.length < cfg.tabs.length) {
       const e = tabList.appendChild(mk('div', 'tab')); e.draggable = true; e.setAttribute('role', 'tab');
-      e.append(mk('span', 'tk'), mk('span', 'iv'), act('x', '×', 'Cerrar la pestaña (Alt+W)'));
+      e.append(mk('span', 'tk'), mk('span', 'iv'), act('x', '×', tr('Cerrar la pestaña (Alt+W)')));
     }
     while (tabList.children.length > cfg.tabs.length) tabList.lastChild.remove();
     cfg.tabs.forEach((t, i) => {
@@ -1540,7 +1552,7 @@
     tabList.children[cfg.tab].scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (!snap) { load(t.s, t.iv); return; }
     connect();
-    setStatus('wait', 'cargando'); // hasta que abra el stream o responda la bolsa
+    setStatus('wait', tr('cargando')); // hasta que abra el stream o responda la bolsa
     if (marketOf(t.s).ws) resync(); else armPoll(0); // lo que pasó mientras no se veía
   }
   function showTab(i) {
@@ -1548,7 +1560,7 @@
     stash(); cfg.tab = i; enter();
   }
   function openTab(s) { // pestaña nueva al final y a la vista, con la temporalidad de la que se estaba viendo
-    if (cfg.tabs.length >= MAX_TABS) { toast(`Ya hay ${MAX_TABS} pestañas abiertas: cierra alguna.`); return; }
+    if (cfg.tabs.length >= MAX_TABS) { toast(tr('Ya hay {n} pestañas abiertas: cierra alguna.', { n: MAX_TABS })); return; }
     stash();
     cfg.tab = cfg.tabs.push({ s, iv: cfg.interval }) - 1;
     enter();
@@ -1675,7 +1687,7 @@
       const dp = d.p2 - d.p1, sg = dp > 0 ? '+' : dp < 0 ? '−' : '', bars = Math.abs(logicalOf(d.t2) - logicalOf(d.t1));
       g.up = dp >= 0;
       g.txt = [`${sg}${fmt(Math.abs(dp), precision)}${d.p1 > 0 ? ` (${sg}${fmt(Math.abs(dp) / d.p1 * 100, 2)} %)` : ''}`];
-      if (bars) g.txt.push(`${bars} vela${bars > 1 ? 's' : ''} · ${span(Math.abs(d.t2 - d.t1))}`);
+      if (bars) g.txt.push(`${tr(bars > 1 ? '{n} velas' : '{n} vela', { n: bars })} · ${span(Math.abs(d.t2 - d.t1))}`);
       meas.font = `11px ${FONT}`;
       const bw = Math.ceil(Math.max(...g.txt.map((t) => meas.measureText(t).width))) + 12, bh = g.txt.length * 14 + 6;
       // El rótulo va del lado hacia donde se midió (arriba si sube), sin salirse del panel.
@@ -1735,18 +1747,18 @@
       };
     };
     const cx = (g.xa + g.xb) / 2, tpUp = g.yt < g.ye;
-    const lines = [`${c.long ? 'Largo' : 'Corto'} · R/R ${fmt(c.rr, 2)}`, `Cant. ${qtyTxt(c.qty)} · ${fmt(c.qty * c.e, 2)}${c.qty * c.e > d.acct * 1.005 ? ` (×${fmt(c.qty * c.e / d.acct, 1)})` : ''}`];
+    const lines = [`${tr(c.long ? 'Largo' : 'Corto')} · R/R ${fmt(c.rr, 2)}`, tr('Cant. {q} · {v}', { q: qtyTxt(c.qty), v: fmt(c.qty * c.e, 2) }) + (c.qty * c.e > d.acct * 1.005 ? ` (×${fmt(c.qty * c.e / d.acct, 1)})` : '')];
     const fg = ['#c9d1dc', '#8b95a5'];
     if (out) {
       const pc = c.pctAt(out.p), am = c.amtAt(out.p);
-      lines.push(out.k === 'tp' ? `Objetivo alcanzado · ${pct(pc)}` : out.k === 'sl' ? `Stop tocado · ${pct(pc)}`
-        : out.k === 'both' ? 'Objetivo y stop en la misma vela' : `${out.k === 'open' ? 'Abierta' : 'Terminó sin tocar'} · ${pct(pc)} · ${money(am)}`);
+      lines.push(out.k === 'tp' ? tr('Objetivo alcanzado · {p}', { p: pct(pc) }) : out.k === 'sl' ? tr('Stop tocado · {p}', { p: pct(pc) })
+        : out.k === 'both' ? tr('Objetivo y stop en la misma vela') : `${tr(out.k === 'open' ? 'Abierta' : 'Terminó sin tocar')} · ${pct(pc)} · ${money(am)}`);
       fg.push(out.k === 'both' ? '#c9d1dc' : pc >= 0 ? COL.up : COL.down);
       const xo = chart.timeScale().logicalToCoordinate(out.i), yo = candleS.priceToCoordinate(out.p);
       if (out.i > logicalOf(d.t1) && xo !== null && yo !== null) g.path = { x: xo, y: yo, col: fg[2] };
     }
     g.boxes = [
-      box([`Objetivo ${fmt(d.p2, precision)} · ${pct(c.pctAt(d.p2))} · ${money(c.amtAt(d.p2))}`], cx, (bh) => (tpUp ? g.yt - bh - 4 : g.yt + 4), COL.up, ['#0d1117']),
+      box([tr('Objetivo {p} · {pct} · {amt}', { p: fmt(d.p2, precision), pct: pct(c.pctAt(d.p2)), amt: money(c.amtAt(d.p2)) })], cx, (bh) => (tpUp ? g.yt - bh - 4 : g.yt + 4), COL.up, ['#0d1117']),
       box([`Stop ${fmt(d.sl, precision)} · ${pct(c.pctAt(d.sl))} · ${money(c.amtAt(d.sl))}`], cx, (bh) => (tpUp ? g.ys + 4 : g.ys - bh - 4), COL.down, ['#0d1117']),
       box(lines, cx, (bh) => (tpUp ? g.ye - bh - 7 : g.ye + 7), 'rgba(30, 39, 51, .92)', fg), // junto a la entrada, del lado del objetivo: las asas quedan a la vista
     ];
@@ -2007,7 +2019,7 @@
     if (!sel) cfgFor = null; else if (cfgFor) cfgFor = sel; // abiertas, siguen a la selección
     dcEl.hidden = !cfgFor;
     if (!cfgFor) return;
-    $('dcTitle').textContent = KIND[sel.k];
+    $('dcTitle').textContent = tr(KIND[sel.k]);
     dcEl.dataset.kind = sel.k;
     for (const r of dcEl.querySelectorAll('[data-for]')) r.hidden = !r.dataset.for.split(' ').includes(sel.k); // cada clase, sus opciones
     $('dcIvs').replaceChildren(...[...new Set([...barIvs(), ...(sel.ivs || [])])].sort(byLen).map((iv) => {
@@ -2208,8 +2220,8 @@
     $(id).append(...cfg.fib[key].map((_, i) => {
       const row = mk('div', 'row');
       row.innerHTML =
-        `<label class="tick"><input type="checkbox" data-k="fib.${key}.${i}.on" aria-label="Nivel ${i + 1}"></label>` +
-        `<input type="number" data-k="fib.${key}.${i}.v" min="-10" max="50" step="0.001" aria-label="Valor">` +
+        `<label class="tick"><input type="checkbox" data-k="fib.${key}.${i}.on" aria-label="${tr('Nivel {n}', { n: i + 1 })}"></label>` +
+        `<input type="number" data-k="fib.${key}.${i}.v" min="-10" max="50" step="0.001" aria-label="${tr('Valor')}">` +
         `<input type="color" data-k="fib.${key}.${i}.color" aria-label="Color">`;
       return row;
     }));
@@ -2217,9 +2229,9 @@
   $('maRows').append(...cfg.ma.map((_, i) => {
     const row = mk('div', 'row');
     row.innerHTML =
-      `<label class="tick"><input type="checkbox" data-k="ma.${i}.on" aria-label="Media ${i + 1}"></label>` +
+      `<label class="tick"><input type="checkbox" data-k="ma.${i}.on" aria-label="${tr('Media {n}', { n: i + 1 })}"></label>` +
       `<select data-k="ma.${i}.type"><option>EMA</option><option>SMA</option></select>` +
-      `<input type="number" data-k="ma.${i}.len" min="1" max="500" step="1" aria-label="Longitud">` +
+      `<input type="number" data-k="ma.${i}.len" min="1" max="500" step="1" aria-label="${tr('Longitud')}">` +
       `<input type="color" data-k="ma.${i}.color" aria-label="Color">`;
     return row;
   }));
@@ -2268,6 +2280,10 @@
     $('cfgBtn').classList.toggle('on', !cfgEl.hidden);
     syncBack();
   });
+  for (const b of $('langRow').querySelectorAll('button')) { // Español / English: queda guardado y la app vuelve a abrir
+    b.classList.toggle('on', b.dataset.lang === I18N.lang);
+    b.addEventListener('click', () => I18N.set(b.dataset.lang));
+  }
   $('resetBtn').addEventListener('click', () => {
     const keep = { symbol: cfg.symbol, interval: cfg.interval, tabs: cfg.tabs, tab: cfg.tab, lists: cfg.lists, side: cfg.side, names: cfg.names, draws: cfg.draws, ivs: cfg.ivs, v: cfg.v };
     cfg = Object.assign(clone(DEFAULTS), keep);
@@ -2326,7 +2342,7 @@
     const ir = $('nuevaIr');
     if (android) ir.href = 'https://play.google.com/store/apps/details?id=com.micapi.velas';
     else if (/Windows/.test(ua) && app) ir.href = 'ms-windows-store://pdp/?productid=9N6BXXMV1015';
-    else { ir.href = 'https://velas.micapi.com/app/?tienda=web'; ir.textContent = 'Ir a la dirección nueva'; ir.removeAttribute('target'); }
+    else { ir.href = 'https://velas.micapi.com/app/?tienda=web'; ir.textContent = tr('Ir a la dirección nueva'); ir.removeAttribute('target'); }
     $('nueva').hidden = false;
     $('nuevaNo').onclick = () => { $('nueva').hidden = true; sessionStorage.setItem('velas.nueva.no', '1'); };
   }

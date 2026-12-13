@@ -20,13 +20,14 @@ export const ok = (name, cond, extra = '') => { if (!cond) fails++; console.log(
 export const done = () => { console.log(fails ? `\n${fails} FALLARON` : '\nTODO PASA'); process.exitCode = fails ? 1 : 0; };
 
 // phone = { w, h, dpr }: emula un teléfono táctil de ese tamaño. profile = carpeta de perfil que se
-// conserva entre lanzamientos (para probar lo que queda guardado: service worker y caché).
-export async function launch(url = URL_, { port = 9377, w = 1400, h = 900, preload = '', args = [], phone = null, profile = null } = {}) {
+// conserva entre lanzamientos (para probar lo que queda guardado: service worker y caché). lang = el
+// idioma del navegador: español, salvo que se pida otro (el headless dice en-US y la app saldría en inglés).
+export async function launch(url = URL_, { port = 9377, w = 1400, h = 900, preload = '', args = [], phone = null, profile = null, lang = 'es' } = {}) {
   if (phone) { w = phone.w; h = phone.h; }
   const prof = profile || fs.mkdtempSync(path.join(TMP, 'prof-'));
   if (profile) fs.mkdirSync(profile, { recursive: true });
   const proc = spawn('/usr/bin/chromium', ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${prof}`,
-    `--window-size=${w},${h}`, '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', ...args, 'about:blank'], { stdio: 'ignore' });
+    `--window-size=${w},${h}`, '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', `--accept-lang=${lang}`, ...args, 'about:blank'], { stdio: 'ignore' });
   let target;
   for (let i = 0; i < 60 && !target; i++) {
     await new Promise((r) => setTimeout(r, 250));
@@ -50,7 +51,7 @@ export async function launch(url = URL_, { port = 9377, w = 1400, h = 900, prelo
   await metrics(w, h, phone ? phone.dpr || 3 : 1, !!phone);
   if (phone) {
     await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-    await send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36', platform: 'Android' });
+    await send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36', platform: 'Android', acceptLanguage: lang });
   }
   if (preload) await send('Page.addScriptToEvaluateOnNewDocument', { source: preload });
   await send('Page.navigate', { url });
