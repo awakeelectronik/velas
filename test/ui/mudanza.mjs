@@ -73,6 +73,37 @@ try {
   s = await estado(b);
   ok('un enlace con #traer= que no salió de la app no se toma', s.sym === 'BTCUSDT' && !/DOGEUSDT/.test(s.guardado || '') && !s.mudanza, J(s));
   await b.close();
+
+  // ---- aviso de versión nueva: solo en la dirección vieja ----
+  const aviso = (b) => b.eval(`({ ve: !document.getElementById('nueva').hidden, href: document.getElementById('nuevaIr').href,
+    txt: document.getElementById('nuevaIr').textContent, alto: document.getElementById('nueva').getBoundingClientRect().height })`);
+  b = await abrir(VIEJA, { port: 9605, profile: path.join(dir, 'prof-aviso') });
+  let a = await aviso(b);
+  ok('en la vieja, en el navegador: aviso con la dirección nueva por la mudanza', a.ve && a.alto > 20 && a.href === NUEVA + '?tienda=web' && /dirección nueva/.test(a.txt), J(a));
+  await b.eval(`localStorage.setItem('velas.cfg.v1', JSON.stringify({ tabs: [{ s: 'SOLUSDT', iv: '1h' }], tab: 0 }))`);
+  await b.eval(`document.getElementById('nuevaNo').click()`);
+  await ir(b, VIEJA);
+  a = await aviso(b);
+  ok('   ✕ lo cierra y no vuelve en la misma sesión', !a.ve, J(a));
+  await b.eval(`sessionStorage.removeItem('velas.nueva.no')`);
+  await ir(b, VIEJA);
+  await b.eval(`document.getElementById('nuevaIr').click()`);
+  await b.sleep(5000);
+  s = await estado(b); a = await aviso(b);
+  ok('   el botón lleva a la nueva con lo guardado, y allá no hay aviso', s.href === NUEVA && !!s.mudanza && s.sym === 'SOLUSDT' && !a.ve, J({ s, a }));
+  await b.close();
+  const comoApp = `matchMedia = ((m) => (q) => /display-mode: *standalone/.test(q) ? { matches: true, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} } : m(q))(matchMedia.bind(window));`;
+  b = await launch(VIEJA, { port: 9606, args: ARGS, preload: comoApp });
+  await b.send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0', platform: 'Windows' });
+  await b.eval('location.reload()'); await b.sleep(3500);
+  a = await aviso(b);
+  ok('la app vieja de Microsoft Store: el botón abre su ficha en la Store', a.ve && a.href === 'ms-windows-store://pdp/?productid=9N6BXXMV1015' && a.txt === 'Actualizar', J(a));
+  await b.close();
+  b = await launch(VIEJA, { port: 9607, args: ARGS, preload: comoApp, phone: [412, 915] });
+  await b.sleep(3500);
+  a = await aviso(b);
+  ok('la app vieja de Play: el botón abre su ficha en Play', a.ve && a.href === 'https://play.google.com/store/apps/details?id=com.micapi.velas', J(a));
+  await b.close();
 } finally {
   server.kill();
   fs.rmSync(dir, { recursive: true, force: true });

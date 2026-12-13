@@ -2315,6 +2315,21 @@
   if ((location.protocol === 'https:' || location.hostname === 'localhost') && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   // Ya instalada (app de escritorio, de tienda o agregada desde el navegador): no se ofrece instalarla.
   if (window.velasEscritorio || navigator.standalone === true || matchMedia('(display-mode: standalone)').matches) $('instalarP').hidden = true;
+
+  // ---------- Aviso de versión nueva ----------
+  // Quien todavía abre velas.andino.trade usa la app vieja de una tienda (o un marcador viejo). Se le
+  // pide actualizar: la tienda le instala la que abre velas.micapi.com, y la mudanza le lleva lo suyo.
+  // Sin tienda reconocible, el botón abre la dirección nueva por la misma mudanza (?tienda=web).
+  if (location.hostname === 'velas.andino.trade' && !sessionStorage.getItem('velas.nueva.no')) {
+    const ua = navigator.userAgent, app = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+    const android = /Android/.test(ua) && (app || document.referrer.startsWith('android-app://'));
+    const ir = $('nuevaIr');
+    if (android) ir.href = 'https://play.google.com/store/apps/details?id=com.micapi.velas';
+    else if (/Windows/.test(ua) && app) ir.href = 'ms-windows-store://pdp/?productid=9N6BXXMV1015';
+    else { ir.href = 'https://velas.micapi.com/app/?tienda=web'; ir.textContent = 'Ir a la dirección nueva'; ir.removeAttribute('target'); }
+    $('nueva').hidden = false;
+    $('nuevaNo').onclick = () => { $('nueva').hidden = true; sessionStorage.setItem('velas.nueva.no', '1'); };
+  }
   window.velas = {
     chart, series: { candle: candleS, sqz: sqzS, adx: adxS }, get data() { return D; }, get cfg() { return cfg; }, get ind() { return I; },
     draw: { geom, get tool() { return tool; }, get sel() { return sel; }, get editing() { return editing; }, get list() { return drawsOf(cfg.symbol); } },

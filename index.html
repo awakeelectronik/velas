@@ -216,6 +216,11 @@
     padding: 7px 12px; border-radius: 5px; background: #2a1c1f; border: 1px solid #5a2b31; color: #ffc9cd;
   }
   [hidden] { display: none !important; }
+  /* Solo en velas.andino.trade: la app vieja de la tienda pide actualizarse. */
+  #nueva { display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: #2b2410; border-bottom: 1px solid #5c4a12; color: #ffe1a1; }
+  #nueva span { flex: 1; }
+  #nueva a { padding: 3px 10px; border-radius: 4px; background: var(--warn); color: #1a1405; font-weight: 600; text-decoration: none; }
+  #nueva button { border: 0; background: none; color: inherit; font-size: 14px; cursor: pointer; }
 
   /* Sin mouse no hay "pasar por encima": los botones de la lista quedan a la vista y todo se agranda. */
   @media (hover: none) {
@@ -280,6 +285,7 @@
 </style>
 </head>
 <body>
+<div id="nueva" role="status" hidden><span>Hay una versión nueva de Velas.</span><a id="nuevaIr" target="_blank" rel="noopener">Actualizar</a><button id="nuevaNo" type="button" aria-label="Cerrar aviso">✕</button></div>
 <nav id="tabs" aria-label="Pestañas">
   <div id="tabList" role="tablist"></div>
   <button id="tabAdd" type="button" title="Pestaña nueva, con BTC (Alt+N)" aria-label="Pestaña nueva">+</button>
