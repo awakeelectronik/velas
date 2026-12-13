@@ -69,7 +69,7 @@ try {
     const hosts = [...new Set(links.fuera.map((h) => new URL(h).host))].sort();
     const esperados = [...new Set(['github.com', 'micapi.com', 'www.tradingview.com'].concat(TW ? [new URL(TW).host] : [], TA ? [new URL(TA).host] : []))].sort();
     ok('enlaza el código, la app y nada inesperado', links.fuera.includes(REPO) && links.otras.includes(APP) && links.anclas.length === 0
-      && J(hosts) === J(esperados) && J(links.otras.sort()) === J(['./', 'app/', 'app/instalar.html', 'privacidad.html']), J({ hosts, links }));
+      && J(hosts) === J(esperados) && J(links.otras.sort()) === J(['./', 'alternativa-tradingview.html', 'app/', 'app/instalar.html', 'cambios.html', 'en/', 'privacidad.html']), J({ hosts, links }));
 
     await b.eval(`document.querySelectorAll('img[loading=lazy]').forEach((i) => { i.loading = 'eager'; })`); await b.sleep(1200);
     const imgs = await b.eval(`[...document.querySelectorAll('img')].map((i) => ({ src: i.currentSrc.split('/').pop(), alt: i.getAttribute('alt'), w: i.getAttribute('width'), h: i.getAttribute('height'), ok: i.complete && i.naturalWidth > 0, deco: !!i.closest('.logo') }))`);

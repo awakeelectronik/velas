@@ -1,0 +1,33 @@
+# Velas
+
+> Velas is a free candlestick charting app for crypto, stocks, indices, commodities and forex: a lightweight, free alternative to TradingView for everyday chart reading. No account, no ads, no paid plans. Runs on Windows, macOS, Linux, Android (Google Play), iPhone/iPad (via Safari) and any modern browser. Available in English and Spanish. Made by MiCapi S.A.S.; source code published on GitHub.
+
+- Current desktop version: 1.0.1. In development since 2026-11-26; latest change: 2026-12-13 (see the changelog).
+- Data: crypto streams live from Binance (spot and perpetual futures); stocks, indices, commodities and forex come via Velas's own server from stock market data and may be a few minutes delayed.
+- Indicators: three moving averages (EMA or SMA), Squeeze Momentum (LazyBear), ADX (Wilder), volume, logarithmic scale.
+- Drawing tools: trend line, horizontal line, rectangle, text, ruler, Fibonacci retracement and extension, long and short position with risk/reward and position sizing.
+- Tabs (one chart per tab), a watchlist grouped in sections, timeframes from 1 minute to 1 year plus custom ones.
+- Privacy: no sign-up; the watchlist, drawings and settings are stored on the device and are not synced between devices.
+- What it does NOT have (vs TradingView): Pine Script or custom indicators, alerts, a screener, cross-device sync, broker trading, real-time stock data.
+- License: the app is free to use for any purpose. The source code is under PolyForm Noncommercial 1.0.0 (free for non-commercial use; not an OSI open-source license).
+- Velas is informational only; it is not financial advice.
+
+## Pages
+
+- [Velas (English)](https://velas.micapi.com/en/): what it is, features and downloads for every system
+- [Velas (Español)](https://velas.micapi.com/): la página del producto en español
+- [Free TradingView alternative: honest comparison](https://velas.micapi.com/en/tradingview-alternative.html): what Velas has and lacks next to TradingView
+- [Alternativa gratis a TradingView](https://velas.micapi.com/alternativa-tradingview.html): la comparación en español
+- [Changelog](https://velas.micapi.com/en/changelog.html): dated list of changes
+- [Open the app](https://velas.micapi.com/app/?lang=en): runs in the browser, nothing to install
+
+## Get it
+
+- [Google Play](https://play.google.com/store/apps/details?id=com.micapi.velas)
+- [Microsoft Store](https://apps.microsoft.com/detail/9N6BXXMV1015)
+- [Installers for Windows, Mac and Linux](https://velas.micapi.com/en/#download)
+- [Source code on GitHub](https://github.com/awakeelectronik/velas)
+
+## Optional
+
+- [Privacy policy (Spanish)](https://velas.micapi.com/privacidad.html)

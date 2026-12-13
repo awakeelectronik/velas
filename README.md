@@ -1,5 +1,11 @@
 # Velas
 
+**English:** Velas is a free, lightweight candlestick charting app for crypto, stocks, indices,
+commodities and forex: a simple TradingView alternative with no account and no ads. Moving averages,
+Squeeze Momentum, ADX, Fibonacci and a long/short position tool. Web, Windows, Mac, Linux and Android,
+in English and Spanish. Website: https://velas.micapi.com/en/ · Changelog: [CHANGELOG.md](CHANGELOG.md).
+The rest of this README is in Spanish.
+
 Gráfica de velas liviana para cripto, acciones, índices, materias primas y divisas: medias móviles
 (EMA/SMA), Squeeze Momentum (LazyBear) y ADX. Cripto de Binance en vivo; lo demás, de la bolsa
 (Yahoo Finance) a través de un servidor propio mínimo. Sin cuenta y sin build.
@@ -104,10 +110,16 @@ en dos columnas. Instalada, abre también sin red (la app; las velas necesitan c
   temporalidad reinicia escalas y zoom solo.
 - Para un par que empieza por R, escribe seguido (`rune`) o haz clic en el campo.
 - Los ajustes se guardan en el navegador.
+- Idioma: español si el navegador está en español; si no, inglés. `?lang=en` o `?lang=es` en la
+  dirección lo fija (y queda guardado, `velas.lang`), igual que Español / English en Indicadores →
+  Acerca de. Solo la app: la landing, `instalar.html` y `privacidad.html` siguen en español.
 
 ## Archivos
 
 - `indicators.js`: cálculo, misma semántica que Pine Script.
+- `i18n.js`: el inglés. Diccionario español → inglés; traduce lo fijo de `index.html` al cargar y
+  `app.js` pasa lo suyo por `tr()`. En español no toca nada. Un texto nuevo de la interfaz va con
+  su traducción ahí (lo que falte sale en español; `test/ui/idioma.mjs` lo nota en las pantallas que recorre).
 - `app.js`: datos (Binance al contado y futuros por REST + WebSocket; bolsa por la API propia),
   gráfica, buscador, pestañas, lista, dibujo y ajustes.
 - `server/velas_api.py`: la API de la bolsa (velas y buscador de símbolos). Pruebas:
@@ -128,7 +140,7 @@ en dos columnas. Instalada, abre también sin red (la app; las velas necesitan c
   contra el paquete `technicalindicators`, sobre 1000 velas reales guardadas en `fixture.json`.
 - `test/ui/`: la interfaz, manejando un Chromium sin ventana (necesita `/usr/bin/chromium` y red;
   no se publican). `node test/ui/escritorio.mjs` (mouse y teclado), `telefono.mjs` (táctil, 360x800
-  y 412x915, vertical y apaisado), `temporalidades.mjs` (mes, año y las escritas a mano, armadas sumando velas), `buscador.mjs` (la lista de sugerencias, con mouse y con el dedo; el buscador de la bolsa va simulado, salvo contra el sitio publicado), `posicion.mjs` (posición larga y corta con el dedo) e `instalable.mjs` (manifiesto, íconos, service worker y abrir sin
+  y 412x915, vertical y apaisado), `temporalidades.mjs` (mes, año y las escritas a mano, armadas sumando velas), `buscador.mjs` (la lista de sugerencias, con mouse y con el dedo; el buscador de la bolsa va simulado, salvo contra el sitio publicado), `posicion.mjs` (posición larga y corta con el dedo), `idioma.mjs` (la app en inglés sin restos en español, en español como siempre, y el cambio de idioma; las demás lanzan el navegador en español) e `instalable.mjs` (manifiesto, íconos, service worker y abrir sin
   red; sirve la carpeta en localhost:8765) e `instalar.mjs` (la página de instalación). Con `VELAS_URL=https://velas.micapi.com/app/` prueban el
   sitio publicado. `landing.mjs` prueba la landing (con `VELAS_LANDING_URL=https://velas.micapi.com/`,
   la publicada). `ver.mjs` deja capturas del teléfono en `~/.cache/velas-ui/shots/`.
