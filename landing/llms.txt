@@ -18,6 +18,7 @@
 - [Velas (Español)](https://velas.micapi.com/): la página del producto en español
 - [Free TradingView alternative: honest comparison](https://velas.micapi.com/en/tradingview-alternative.html): what Velas has and lacks next to TradingView
 - [Alternativa gratis a TradingView](https://velas.micapi.com/alternativa-tradingview.html): la comparación en español
+- [Free TradingView alternatives in 2026](https://velas.micapi.com/en/free-tradingview-alternatives.html): eight free charting tools compared, Velas included (disclosed)
 - [Changelog](https://velas.micapi.com/en/changelog.html): dated list of changes
 - [Open the app](https://velas.micapi.com/app/?lang=en): runs in the browser, nothing to install
 

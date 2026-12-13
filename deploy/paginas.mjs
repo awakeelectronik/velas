@@ -128,6 +128,8 @@ const PAGINAS = [ // [url, archivo, la del otro idioma]
   ['/', 'landing/index.html', '/en/'], ['/en/', 'landing/en/index.html', '/'],
   ['/alternativa-tradingview.html', 'landing/alternativa-tradingview.html', '/en/tradingview-alternative.html'],
   ['/en/tradingview-alternative.html', 'landing/en/tradingview-alternative.html', '/alternativa-tradingview.html'],
+  ['/alternativas-gratis-tradingview.html', 'landing/alternativas-gratis-tradingview.html', '/en/free-tradingview-alternatives.html'],
+  ['/en/free-tradingview-alternatives.html', 'landing/en/free-tradingview-alternatives.html', '/alternativas-gratis-tradingview.html'],
   ['/cambios.html', 'cambios.json', '/en/changelog.html'], ['/en/changelog.html', 'cambios.json', '/cambios.html'],
   ['/privacidad.html', 'privacidad.html', null],
 ];
@@ -160,6 +162,7 @@ escribir('landing/llms.txt', `# Velas
 - [Velas (Español)](${SITIO}/): la página del producto en español
 - [Free TradingView alternative: honest comparison](${SITIO}/en/tradingview-alternative.html): what Velas has and lacks next to TradingView
 - [Alternativa gratis a TradingView](${SITIO}/alternativa-tradingview.html): la comparación en español
+- [Free TradingView alternatives in 2026](${SITIO}/en/free-tradingview-alternatives.html): eight free charting tools compared, Velas included (disclosed)
 - [Changelog](${SITIO}/en/changelog.html): dated list of changes
 - [Open the app](${SITIO}/app/?lang=en): runs in the browser, nothing to install
 

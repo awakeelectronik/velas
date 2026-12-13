@@ -4,6 +4,11 @@ Generated from `cambios.json` by `deploy/paginas.mjs`. Also on the web: [English
 
 ## 2026-12-13
 
+- Guide to free TradingView alternatives, in English and Spanish.
+- Guía de alternativas gratis a TradingView, en español e inglés.
+
+## 2026-12-13
+
 - Velas in English: the app and its website speak English when your browser isn't set to Spanish, with a switch to change it. A page comparing Velas with TradingView, and this changelog.
 - Velas en inglés: la app y su página hablan inglés a quien tiene el navegador en otro idioma, con un selector para cambiarlo. Página que compara Velas con TradingView y esta lista de cambios.
 

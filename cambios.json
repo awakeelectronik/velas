@@ -1,4 +1,5 @@
 [
+  { "fecha": "2026-12-13", "es": "Guía de alternativas gratis a TradingView, en español e inglés.", "en": "Guide to free TradingView alternatives, in English and Spanish." },
   { "fecha": "2026-12-13", "es": "Velas en inglés: la app y su página hablan inglés a quien tiene el navegador en otro idioma, con un selector para cambiarlo. Página que compara Velas con TradingView y esta lista de cambios.", "en": "Velas in English: the app and its website speak English when your browser isn't set to Spanish, with a switch to change it. A page comparing Velas with TradingView, and this changelog." },
   { "fecha": "2026-12-12", "es": "Microsoft Store publica la versión 1.0.3. Quien abre la dirección vieja ve un aviso con el enlace a la versión nueva de su tienda.", "en": "Microsoft Store ships version 1.0.3. Anyone opening the old address sees a notice linking to the new version in their store." },
   { "fecha": "2026-12-11", "es": "Acerca de: enlace para darle una estrella al proyecto en GitHub.", "en": "About: a link to star the project on GitHub." },
