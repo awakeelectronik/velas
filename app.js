@@ -85,6 +85,15 @@
   // contrato perpetuo de Binance Futuros (como en TradingView) y lo demás, Binance al contado.
   let API = location.protocol === 'file:' ? 'https://velas.andino.trade/api' : 'api';
   try { API = localStorage.getItem('velas.api') || API; } catch { /* sin almacenamiento */ }
+  // El dueño marca su aparato abriendo la app con ?yo=1 (?yo=0 lo desmarca): sus pedidos al servidor llevan yo=1 y
+  // /visitantes no los cuenta como usuarios. No sale de este aparato ni se manda a nadie más.
+  let YO = '';
+  try {
+    const q = new URLSearchParams(location.search).get('yo');
+    if (q === '1') localStorage.setItem('velas.yo', '1');
+    if (q === '0') localStorage.removeItem('velas.yo');
+    if (localStorage.getItem('velas.yo')) YO = '&yo=1';
+  } catch { /* sin almacenamiento */ }
   const MARKETS = {
     spot: {
       rest: ['https://data-api.binance.vision', 'https://api.binance.com'], path: '/api/v3/klines',
@@ -486,7 +495,7 @@
     for (const host of m.rest) {
       let res;
       try {
-        res = await fetch(`${host}${m.path}?symbol=${encodeURIComponent(rawOf(symbol))}&interval=${interval}&limit=${PAGE}${extra || ''}`);
+        res = await fetch(`${host}${m.path}?symbol=${encodeURIComponent(rawOf(symbol))}&interval=${interval}&limit=${PAGE}${extra || ''}${host === API ? YO : ''}`);
       } catch (e) { lastErr = e; continue; }
       if (res.status === 400) { const e = new Error('símbolo'); e.badSymbol = true; throw e; }
       if (!res.ok) { lastErr = new Error('HTTP ' + res.status); continue; }
@@ -1122,7 +1131,7 @@
     const q = parseQ(text)[0].toLowerCase();
     if (known(text)) return Promise.resolve();
     if (!asking.has(q)) {
-      asking.set(q, fetch(`${API}/search?q=${encodeURIComponent(q)}`, AbortSignal.timeout ? { signal: AbortSignal.timeout(6000) } : {}) // una respuesta lenta todavía sirve: la lista se completa al llegar
+      asking.set(q, fetch(`${API}/search?q=${encodeURIComponent(q)}${YO}`, AbortSignal.timeout ? { signal: AbortSignal.timeout(6000) } : {}) // una respuesta lenta todavía sirve: la lista se completa al llegar
         .then((r) => (r.ok ? r.json() : null))
         .then((j) => { if (j && Array.isArray(j.rows)) { if (found.size > 300) found.clear(); found.set(q, j.rows); } })
         .catch(() => { /* sin red o sin respuesta: queda lo que la app ya sabe */ })
