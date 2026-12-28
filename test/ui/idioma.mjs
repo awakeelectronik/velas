@@ -48,7 +48,7 @@ try {
 
   await b.click('#cfgBtn'); await b.sleep(200);
   left = await leftovers('#cfg');
-  ok('Indicadores: todo en inglés', !left.length && await b.eval(`[...document.querySelectorAll('#cfg h3')].map((e) => e.textContent).join()`) === 'Moving averages,Lower pane,Squeeze Momentum,ADX,Fibonacci,Chart,About', J(left));
+  ok('Indicadores: todo en inglés', !left.length && await b.eval(`[...document.querySelectorAll('#cfg h3')].map((e) => e.textContent).join()`) === 'Moving averages,Lower pane,Squeeze Momentum,ADX,Fibonacci,Chart,Your data,About', J(left));
   ok('   y el idioma marcado es English', await b.eval(`document.querySelector('#langRow .on').dataset.lang`) === 'en');
   await b.click('#cfgBtn');
 
@@ -133,7 +133,7 @@ try {
   ok('   lista inicial en español', await b.eval(`velas.cfg.lists.map((l) => l.name).join()`) === 'Índices,Acciones,Materias primas,Cripto');
   ok('   el menú Acciones, en español', await b.eval(`[...mkt.querySelectorAll('optgroup')].map((g) => g.label).join() + '|' + mkt.querySelector('[value="$GOLD"]').textContent`) === 'Acciones,Índices,Materias primas,Divisas|GOLD · Oro');
   await b.click('#cfgBtn'); await b.sleep(150);
-  ok('   Indicadores en español, con Español marcado', await b.eval(`[...document.querySelectorAll('#cfg h3')].map((e) => e.textContent).join() + '|' + document.querySelector('#langRow .on').dataset.lang`) === 'Medias móviles,Panel de abajo,Squeeze Momentum,ADX,Fibonacci,Gráfica,Acerca de|es');
+  ok('   Indicadores en español, con Español marcado', await b.eval(`[...document.querySelectorAll('#cfg h3')].map((e) => e.textContent).join() + '|' + document.querySelector('#langRow .on').dataset.lang`) === 'Medias móviles,Panel de abajo,Squeeze Momentum,ADX,Fibonacci,Gráfica,Tus datos,Acerca de|es');
   ok('   sin errores', !b.errors().length, J(b.errors()));
   await b.close(); b = null;
 

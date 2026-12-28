@@ -24,6 +24,7 @@
     } else if (location.hostname === 'velas.micapi.com' && navigator.onLine && !localStorage.getItem('velas.mudanza')
       && (/[?&]tienda=/.test(location.search) || document.referrer.startsWith('android-app://com.micapi.velas'))) {
       sessionStorage.setItem('velas.mudanza.ida', '1');
+      if (/^#s=/.test(location.hash)) sessionStorage.setItem('velas.enlace', location.hash); // abrió un enlace compartido: se retoma al volver
       location.replace(VIEJA);
       return;
     }
@@ -337,7 +338,49 @@
     const have = new Set(lists.flatMap((l) => l.items));
     for (const l of lists) l.items = l.items.flatMap((x) => (V1_PERPS[x] || [x]).filter((y) => y === x || !have.has(y)));
   }
+  const firstTime = readKey(STORE) === null;
   let cfg = loadCfg();
+
+  // ---- Enlace compartido ----
+  // …/app/#s=ETHUSDT&iv=1h abre ese símbolo en esa temporalidad. Va tras el # para que no llegue al
+  // servidor. No pisa nada de quien lo abre: si ya tiene esa gráfica se va a su pestaña y si no, abre
+  // una; solo a quien entra por primera vez le toma el lugar de la pestaña inicial.
+  function takeLink() { // → { s, iv } o null; el enlace se quita de la dirección, que recargar no lo repita
+    let h = location.hash;
+    try {
+      if (/^#s=/.test(h)) history.replaceState(history.state, '', location.pathname + location.search);
+      else { h = sessionStorage.getItem('velas.enlace') || ''; sessionStorage.removeItem('velas.enlace'); }
+    } catch { /* sin almacenamiento */ }
+    const q = new URLSearchParams(h.slice(1)), s = (q.get('s') || '').toUpperCase(), iv = q.get('iv');
+    if (!/^#s=/.test(h) || !SYM_RE.test(s)) return null;
+    return { s, iv: ivOk(iv) && planOf(s, iv) ? iv : cfg.interval };
+  }
+  const tabOf = (l) => cfg.tabs.findIndex((t) => t.s === l.s && t.iv === l.iv);
+  let linked = takeLink(); // la pestaña que abrió un enlace: { t, back: a cuál volver si el símbolo no existe }
+  if (linked) {
+    const l = linked, back = cfg.tab;
+    linked = null;
+    if (firstTime) cfg.tabs = [{ s: l.s, iv: l.iv }];
+    else if (tabOf(l) >= 0) cfg.tab = tabOf(l);
+    else if (cfg.tabs.length < MAX_TABS) cfg.tab = cfg.tabs.push({ s: l.s, iv: l.iv }) - 1;
+    else news = 'full';
+    if (cfg.tab !== back || firstTime) linked = { t: cfg.tabs[cfg.tab], back };
+    cfg.symbol = cfg.tabs[cfg.tab].s; cfg.interval = cfg.tabs[cfg.tab].iv;
+  }
+  function checkLink(ok) { // terminó de cargar lo del enlace; ok === false: ese símbolo no existe (load ya lo dijo)
+    const l = linked;
+    linked = null;
+    if (ok !== false || !l || D.ms.length || cfg.tabs[cfg.tab] !== l.t) return;
+    if (cfg.tabs.length > 1) { cfg.tabs.splice(cfg.tab, 1); cfg.tab = Math.min(l.back, cfg.tabs.length - 1); } else l.t.s = DEFAULTS.symbol;
+    enter();
+  }
+  addEventListener('hashchange', () => { // un enlace pegado con la app ya abierta
+    const l = takeLink();
+    if (!l) return;
+    if (tabOf(l) >= 0) { showTab(tabOf(l)); return; }
+    const back = cfg.tab, going = openTab(l.s, l.iv);
+    if (going) { linked = { t: cfg.tabs[cfg.tab], back }; going.then(checkLink); }
+  });
 
   // ---- Guardar ----
   // Puede haber varias ventanas abiertas y todas guardan en el mismo sitio. base es lo guardado como
@@ -1418,6 +1461,8 @@
   addEventListener('keydown', (e) => {
     if (!menuEl.hidden) { closeMenu(); if (e.key === 'Escape') return; }
     if (e.key === 'Escape') {
+      if (!$('pic').hidden) { hidePic(); syncBack(); return; }
+      if (!shareBox.hidden) { openShare(false); return; }
       if (!ivBox.hidden) { openIvBox(false); return; }
       if (editing) closeText(false); else if (tool) arm(null); else if (cfgFor) { cfgFor = null; syncTools(); } else select(null);
       $('cfg').hidden = true; $('cfgBtn').classList.remove('on'); symIn.blur(); syncBack(); return;
@@ -1937,20 +1982,21 @@
     }
     syncBar();
     tabList.children[cfg.tab].scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    if (!snap) { load(t.s, t.iv); return; }
+    if (!snap) return load(t.s, t.iv);
     connect();
     setStatus('wait', tr('cargando')); // hasta que abra el stream o responda la bolsa
     if (marketOf(t.s).ws) resync(); else armPoll(0); // lo que pasó mientras no se veía
+    return null;
   }
   function showTab(i) {
     if (i === cfg.tab || !cfg.tabs[i]) return;
     stash(); cfg.tab = i; enter();
   }
-  function openTab(s) { // pestaña nueva al final y a la vista, con la temporalidad de la que se estaba viendo
-    if (cfg.tabs.length >= MAX_TABS) { toast(tr('Ya hay {n} pestañas abiertas: cierra alguna.', { n: MAX_TABS })); return; }
+  function openTab(s, iv) { // pestaña nueva al final y a la vista, con la temporalidad de la que se estaba viendo → lo que devuelve load, o null
+    if (cfg.tabs.length >= MAX_TABS) { toast(tr('Ya hay {n} pestañas abiertas: cierra alguna.', { n: MAX_TABS })); return null; }
     stash();
-    cfg.tab = cfg.tabs.push({ s, iv: cfg.interval }) - 1;
-    enter();
+    cfg.tab = cfg.tabs.push({ s, iv: iv || cfg.interval }) - 1;
+    return enter();
   }
   function closeTab(i) { // al cerrar la que se ve queda la de su derecha (o la última)
     if (cfg.tabs.length < 2 || !cfg.tabs[i]) return;
@@ -2027,6 +2073,7 @@
   let sel = null, hov = null; // dibujo seleccionado y dibujo bajo el cursor
   let cfgFor = null;          // dibujo con las opciones abiertas
   let editing = null;         // texto recién puesto, mientras se escribe
+  let shooting = false;       // se está pintando la imagen para compartir: las posiciones van sin montos ni cantidad
   let press = null;           // puntero abajo en el panel de precio: { x, y, h }
   let grab = null;            // arrastre de un dibujo: { d, part, o: cómo estaba, moved }
   const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -2153,21 +2200,22 @@
       };
     };
     const cx = (g.xa + g.xb) / 2, tpUp = g.yt < g.ye;
-    const lines = [`${tr(c.long ? 'Largo' : 'Corto')} · R/R ${fmt(c.rr, 2)}`, tr('Cant. {q} · {v}', { q: qtyTxt(c.qty), v: fmt(c.qty * c.e, 2) }) + (c.qty * c.e > d.acct * 1.005 ? ` (×${fmt(c.qty * c.e / d.acct, 1)})` : '')];
+    const lines = shooting ? [`${tr(c.long ? 'Largo' : 'Corto')} · R/R ${fmt(c.rr, 2)}`, `${tr('Entrada')} ${fmt(d.p1, precision)}`]
+      : [`${tr(c.long ? 'Largo' : 'Corto')} · R/R ${fmt(c.rr, 2)}`, tr('Cant. {q} · {v}', { q: qtyTxt(c.qty), v: fmt(c.qty * c.e, 2) }) + (c.qty * c.e > d.acct * 1.005 ? ` (×${fmt(c.qty * c.e / d.acct, 1)})` : '')];
     const fg = ['#c9d1dc', '#8b95a5'];
     if (out && out.k === 'none') { lines.push(tr(out.late ? 'No entró' : 'Sin entrar todavía')); fg.push('#8b95a5'); }
     else if (out) {
       const pc = c.pctAt(out.p), am = c.amtAt(out.p);
       lines.push(out.k === 'tp' ? tr('Objetivo alcanzado · {p}', { p: pct(pc) }) : out.k === 'sl' ? tr('Stop tocado · {p}', { p: pct(pc) })
-        : out.k === 'both' ? tr('Objetivo y stop en la misma vela') : `${tr(out.k === 'open' ? 'Abierta' : 'Terminó sin tocar')} · ${pct(pc)} · ${money(am)}`);
+        : out.k === 'both' ? tr('Objetivo y stop en la misma vela') : `${tr(out.k === 'open' ? 'Abierta' : 'Terminó sin tocar')} · ${pct(pc)}${shooting ? '' : ` · ${money(am)}`}`);
       fg.push(out.k === 'both' ? '#c9d1dc' : pc >= 0 ? COL.up : COL.down);
       const xo = chart.timeScale().logicalToCoordinate(out.i), yo = candleS.priceToCoordinate(out.p);
       const xi = out.in > logicalOf(d.t1) ? chart.timeScale().logicalToCoordinate(out.in) : g.xa; // el trazo sale de donde entró
       if (out.i > logicalOf(d.t1) && xo !== null && yo !== null && xi !== null) g.path = { x0: xi, x: xo, y: yo, col: fg[2] };
     }
     g.boxes = [
-      box([tr('Objetivo {p} · {pct} · {amt}', { p: fmt(d.p2, precision), pct: pct(c.pctAt(d.p2)), amt: money(c.amtAt(d.p2)) })], cx, (bh) => (tpUp ? g.yt - bh - 4 : g.yt + 4), COL.up, ['#0d1117']),
-      box([`Stop ${fmt(d.sl, precision)} · ${pct(c.pctAt(d.sl))} · ${money(c.amtAt(d.sl))}`], cx, (bh) => (tpUp ? g.ys + 4 : g.ys - bh - 4), COL.down, ['#0d1117']),
+      box([shooting ? `${tr('Objetivo')} ${fmt(d.p2, precision)} · ${pct(c.pctAt(d.p2))}` : tr('Objetivo {p} · {pct} · {amt}', { p: fmt(d.p2, precision), pct: pct(c.pctAt(d.p2)), amt: money(c.amtAt(d.p2)) })], cx, (bh) => (tpUp ? g.yt - bh - 4 : g.yt + 4), COL.up, ['#0d1117']),
+      box([`Stop ${fmt(d.sl, precision)} · ${pct(c.pctAt(d.sl))}${shooting ? '' : ` · ${money(c.amtAt(d.sl))}`}`], cx, (bh) => (tpUp ? g.ys + 4 : g.ys - bh - 4), COL.down, ['#0d1117']),
       box(lines, cx, (bh) => (tpUp ? g.ye - bh - 7 : g.ye + 7), 'rgba(30, 39, 51, .92)', fg), // junto a la entrada, del lado del objetivo: las asas quedan a la vista
     ];
     return g;
@@ -2383,7 +2431,8 @@
     text: closesIn,
     textColor: () => '#0d1117',
     backColor: () => { const n = D.c.length - 1; return n >= 0 && D.c[n] >= D.o[n] ? COL.up : COL.down; },
-    visible: () => lastBtn.hidden && !!closesIn(), tickVisible: () => false, // mirando la historia no: la etiqueta de arriba es la de otra vela
+    // Mirando la historia no, que la etiqueta de arriba es la de otra vela; en la imagen para compartir, tampoco.
+    visible: () => lastBtn.hidden && !shooting && !!closesIn(), tickVisible: () => false,
   }];
   candleS.attachPrimitive({ updateAllViews: () => {}, priceAxisViews: () => countViews });
   setInterval(() => { if (!document.hidden && closesIn()) redraw(); }, 1000);
@@ -2645,6 +2694,142 @@
     if (grab) { Object.assign(grab.d, grab.o); grab = null; syncTools(); }
   });
 
+  // ---------- Compartir ----------
+  // En el teléfono, el enlace y la imagen salen por el menú de compartir del sistema; en el computador
+  // se copian. Nada pasa por el servidor.
+  const SITE = 'https://velas.micapi.com/app/';
+  const shareBox = $('shareBox'), copyKeys = { link: ['Copiar enlace', 'Compartir enlace'], image: ['Copiar imagen', 'Compartir imagen'] };
+  const byShare = () => touchUi.matches && !!navigator.share;
+  const aborted = (e) => e && e.name === 'AbortError'; // cerró el menú del sistema sin elegir: no es una falla
+  const stamp = () => { const d = new Date(), two = (x) => String(x).padStart(2, '0'); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* sin permiso: a la manera de antes */ }
+    const t = document.body.appendChild(mk('textarea')); t.value = text; t.style.cssText = 'position:fixed;opacity:0'; t.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch { /* tampoco */ }
+    t.remove(); return ok;
+  }
+  function saveFile(blob, name) {
+    const a = mk('a'); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+  async function shareLink() {
+    const url = `${SITE}#s=${encodeURIComponent(cfg.symbol)}&iv=${cfg.interval}`;
+    if (byShare()) try { await navigator.share({ title: `${label(cfg.symbol)} ${ivLabel(cfg.interval)} · Velas`, url }); return; } catch (e) { if (aborted(e)) return; }
+    if (await copyText(url)) toast(tr('Enlace copiado.'), null, null, true); else toast(url, null, null, true);
+  }
+  // La gráfica como se ve, con los dibujos, más las leyendas (que son texto de la página y hay que
+  // pintarlas en su sitio) y un pie. Sin el dibujo seleccionado ni los montos de las posiciones, que
+  // salen del capital de cada quien.
+  function picture() {
+    const was = [sel, hov];
+    let shot;
+    sel = hov = null; shooting = true;
+    if (hoverTime === null) drawLegend(D.t.length - 1);
+    try { shot = chart.takeScreenshot(true, false); } finally { [sel, hov] = was; shooting = false; redraw(); }
+    const o = el.getBoundingClientRect(), k = shot.width / o.width, foot = 28, cv = document.createElement('canvas'), ctx = cv.getContext('2d');
+    cv.width = shot.width; cv.height = shot.height + Math.round(foot * k);
+    ctx.fillStyle = '#0d1117'; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.drawImage(shot, 0, 0);
+    ctx.scale(k, k); ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    for (const g of LG) for (const e of g.hidden ? [] : g.children) {
+      const node = e.firstChild, st = getComputedStyle(e);
+      if (e.hidden || !node) continue;
+      ctx.font = `${st.fontWeight} ${st.fontSize} ${FONT}`;
+      for (const m of node.nodeValue.matchAll(/\S+/g)) { // palabra por palabra: un renglón largo pudo partirse
+        const r = document.createRange(); r.setStart(node, m.index); r.setEnd(node, m.index + m[0].length);
+        const q = r.getBoundingClientRect();
+        halo(ctx, m[0], q.left - o.left, q.top - o.top + q.height / 2, st.color);
+      }
+    }
+    const y = shot.height / k + foot / 2, when = new Date().toLocaleString(EN ? 'en-US' : 'es', { dateStyle: 'medium', timeStyle: 'short' });
+    ctx.font = `11px ${FONT}`; ctx.fillStyle = '#8b95a5'; ctx.textAlign = 'left'; ctx.fillText(when, 8, y);
+    ctx.font = `600 12px ${FONT}`; ctx.fillStyle = '#c9d1dc'; ctx.textAlign = 'right'; ctx.fillText('velas.micapi.com', o.width - 8, y);
+    return cv;
+  }
+  const png = (cv) => new Promise((ok, no) => { cv.toBlob((b) => (b ? ok(b) : no(new Error('png'))), 'image/png'); });
+  const picName = () => `velas-${rawOf(cfg.symbol).replace(/[^A-Z0-9]+/g, '-')}-${ivLabel(cfg.interval)}-${stamp()}.png`;
+  function showPic(cv) { $('pic').querySelector('img').src = cv.toDataURL('image/png'); $('pic').hidden = false; syncBack(); }
+  function hidePic() { $('pic').hidden = true; $('pic').querySelector('img').removeAttribute('src'); }
+  async function shareImage(save) {
+    if (!D.t.length) return;
+    const cv = picture();
+    try {
+      if (save) { saveFile(await png(cv), picName()); toast(tr('Imagen guardada en tus descargas.'), null, null, true); return; }
+      if (byShare() && navigator.canShare) {
+        const file = new File([await png(cv)], picName(), { type: 'image/png' });
+        if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+      }
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png(cv) })]);
+      toast(tr('Imagen copiada: pégala donde quieras.'), null, null, true);
+    } catch (e) { if (!aborted(e)) showPic(cv); } // no dejó compartirla ni copiarla: se muestra, para guardarla a mano
+  }
+  function openShare(on) {
+    shareBox.hidden = !on; $('shareBtn').classList.toggle('on', on); $('shareBtn').setAttribute('aria-expanded', on);
+    if (on) {
+      for (const b of shareBox.children) if (copyKeys[b.dataset.do]) b.textContent = tr(copyKeys[b.dataset.do][+byShare()]);
+      const r = $('shareBtn').getBoundingClientRect();
+      shareBox.style.top = `${r.bottom + 4}px`; shareBox.style.right = `${Math.max(4, innerWidth - r.right)}px`;
+    }
+    syncBack();
+  }
+  $('shareBtn').addEventListener('click', () => openShare(shareBox.hidden));
+  shareBox.addEventListener('click', (e) => {
+    const what = e.target.dataset.do;
+    if (!what) return;
+    openShare(false);
+    if (what === 'link') shareLink(); else shareImage(what === 'save');
+  });
+  addEventListener('pointerdown', (e) => { if (!shareBox.hidden && !shareBox.contains(e.target) && !$('shareBtn').contains(e.target)) openShare(false); });
+  $('pic').addEventListener('click', (e) => { if (e.target.tagName !== 'IMG') { hidePic(); syncBack(); } });
+
+  // ---------- Copia de lo guardado ----------
+  // Todo lo de este aparato en un texto, para llevarlo a otro o por si acaso. Lo que se trae es de
+  // afuera: pasa por cleanCfg como lo guardado, y lo que había queda en BEFORE, para deshacer.
+  const BEFORE = 'velas.cfg.antes-de-traer', BROUGHT = 'velas.traida';
+  async function saveCopy() {
+    const text = S({ velas: 1, fecha: new Date().toISOString(), cfg }), name = `velas-copia-${stamp()}.txt`; // .txt: el menú de compartir de Android no acepta .json
+    const file = new File([text], name, { type: 'text/plain' });
+    if (byShare() && navigator.canShare && navigator.canShare({ files: [file] })) try { await navigator.share({ files: [file] }); return; } catch (e) { if (aborted(e)) return; }
+    if (window.velasEscritorio) { // la app de escritorio no descarga archivos: abre los enlaces en el navegador
+      toast(tr(await copyText(text) ? 'Copia en el portapapeles: pégala en un archivo de texto o en un correo para ti.' : 'No se pudo copiar.'), null, null, true);
+      return;
+    }
+    saveFile(file, name); toast(tr('Copia guardada en tus descargas.'), null, null, true);
+  }
+  function bring(text) {
+    const o = text.length < 5e6 ? parseCfg(text.trim()) : null, c = o && o.velas ? o.cfg : o;
+    if (!c || typeof c !== 'object' || !(Array.isArray(c.tabs) || Array.isArray(c.lists) || (c.draws && typeof c.draws === 'object'))) { toast(tr('Eso no es una copia de Velas.')); return; }
+    const next = cleanCfg(c);
+    next.side = cfg.side; // si la lista está a la vista es cosa de cada aparato
+    if (!writeKey(BEFORE, S(cfg)) || !writeKey(STORE, S(next))) { toast(tr('No se pudo guardar en este aparato: lo que cambies se pierde al cerrar.')); return; }
+    frozen = true; // de aquí a recargar, nada de lo de antes se vuelve a escribir
+    try { sessionStorage.setItem(BROUGHT, '1'); } catch { /* sin aviso al volver */ }
+    location.reload();
+  }
+  function broughtBack() { try { const y = sessionStorage.getItem(BROUGHT); sessionStorage.removeItem(BROUGHT); return !!y; } catch { return false; } }
+  function undoBring() { const was = readKey(BEFORE); if (parseCfg(was) && writeKey(STORE, was)) { frozen = true; location.reload(); } }
+  // Se borra lo que se guardó de quien usa la app. Quedan las marcas que no son suyas: que la mudanza ya
+  // se hizo (sin ella volvería a traerse lo viejo) y las del conteo de uso (sin ellas contaría como nuevo).
+  function wipe() {
+    frozen = true;
+    for (const k of [STORE, LAST, BROKEN, BEFORE, 'velas.cfg.antes-de-mudanza', CAT, 'velas.lang']) dropKey(k);
+    location.reload();
+  }
+  $('copySave').addEventListener('click', saveCopy);
+  $('copyOpen').addEventListener('click', () => { $('copyBox').hidden = !$('copyBox').hidden; if (!$('copyBox').hidden) $('copyBox').scrollIntoView({ block: 'nearest' }); });
+  $('copyUse').addEventListener('click', () => bring($('copyText').value));
+  $('copyPick').addEventListener('click', () => $('copyFile').click());
+  $('copyFile').addEventListener('change', (e) => { const file = e.target.files[0]; e.target.value = ''; if (file) file.text().then(bring, () => toast(tr('Eso no es una copia de Velas.'))); });
+  let wipeTimer = 0;
+  $('wipeBtn').addEventListener('click', (e) => { // pide un segundo clic, como borrar una sección
+    const b = e.currentTarget, calm = () => { b.classList.remove('sure'); b.textContent = tr('Borrar lista, dibujos y ajustes'); };
+    clearTimeout(wipeTimer);
+    if (b.classList.contains('sure')) { wipe(); return; }
+    b.classList.add('sure'); b.textContent = tr('¿Borrar todo? Toca otra vez');
+    wipeTimer = setTimeout(calm, 4000);
+  });
+
   // ---------- Panel de indicadores ----------
   const cfgEl = $('cfg');
   for (const [id, key] of [['fibRet', 'ret'], ['fibPhy', 'phy']]) {
@@ -2748,7 +2933,7 @@
   const touchUi = matchMedia('(pointer: coarse)');
   let backArmed = !!(history.state && history.state.velas); // hay una entrada nuestra en el historial
   let backing = false;                                      // la estamos retirando nosotros
-  const overlayOpen = () => !sugEl.hidden || !ivBox.hidden || !menuEl.hidden || !!tool || !!cfgFor || !cfgEl.hidden || (narrow.matches && cfg.side);
+  const overlayOpen = () => !$('pic').hidden || !shareBox.hidden || !sugEl.hidden || !ivBox.hidden || !menuEl.hidden || !!tool || !!cfgFor || !cfgEl.hidden || (narrow.matches && cfg.side);
   function syncBack() {
     if (!touchUi.matches || backing) return;
     const open = overlayOpen();
@@ -2762,7 +2947,9 @@
     if (backing) { backing = false; syncBack(); return; }
     if (!backArmed) return;
     backArmed = false;
-    if (!sugEl.hidden) { const inp = sug.inp; sugHide(); inp.blur(); }
+    if (!$('pic').hidden) hidePic();
+    else if (!shareBox.hidden) openShare(false);
+    else if (!sugEl.hidden) { const inp = sug.inp; sugHide(); inp.blur(); }
     else if (!ivBox.hidden) { ivBox.hidden = true; renderIvs(); }
     else if (!menuEl.hidden) hideMenu();
     else if (tool) arm(null);
@@ -2780,6 +2967,7 @@
   }
   if ((location.protocol === 'https:' || location.hostname === 'localhost') && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   // Ya instalada (app de escritorio, de tienda o agregada desde el navegador): no se ofrece instalarla.
+  if (window.velasEscritorio) shareBox.querySelector('[data-do="save"]').hidden = true; // esa app no descarga archivos
   if (window.velasEscritorio || navigator.standalone === true || matchMedia('(display-mode: standalone)').matches) $('instalarP').hidden = true;
 
   // ---------- Aviso de versión nueva ----------
@@ -2803,6 +2991,7 @@
   };
   syncBar();
   applyCfg();
-  load(cfg.symbol, cfg.interval);
-  if (news) toast(tr(news));
+  load(cfg.symbol, cfg.interval).then(checkLink);
+  if (news) toast(news === 'full' ? tr('Ya hay {n} pestañas abiertas: cierra alguna.', { n: MAX_TABS }) : tr(news));
+  if (broughtBack()) toast(tr('Copia traída.'), undoBring);
 })();

@@ -10,6 +10,13 @@
 <meta name="apple-mobile-web-app-title" content="Velas">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <title>Velas</title>
+<!-- Lo que muestra un chat al pegar un enlace compartido. Sin og:url, que haría perder lo que va tras el #. -->
+<meta name="description" content="Gráficas de velas gratis, sin cuenta: cripto, acciones, índices, materias primas y divisas. Free candlestick charts, no account.">
+<meta property="og:title" content="Velas">
+<meta property="og:description" content="Gráficas de velas gratis, sin cuenta · Free candlestick charts, no account">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://velas.micapi.com/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230d1117'/%3E%3Cpath d='M5 2v12M11 3v11' stroke='%237d8796'/%3E%3Crect x='3.5' y='5' width='3' height='6' fill='%2326a69a'/%3E%3Crect x='9.5' y='6' width='3' height='5' fill='%23ef5350'/%3E%3C/svg%3E">
 <style>
   :root {
@@ -55,13 +62,15 @@
   .tab:hover button, .tab.on button { visibility: visible; }
   #tabList.one button { display: none; }
   #tabAdd { flex: none; margin: 0 0 3px 2px; padding: 1px 8px; font-size: 15px; line-height: 19px; }
+  #shareBtn { flex: none; margin: 0 0 3px auto; padding: 2px 8px; }
+  #shareBtn svg { display: block; margin: auto; }
   .dropL { border-left-color: var(--accent) !important; }
   .dropR { border-right-color: var(--accent) !important; }
-  #menu { /* clic derecho sobre un símbolo de la lista */
+  #menu, #shareBox { /* clic derecho sobre un símbolo de la lista; botón de compartir */
     position: fixed; z-index: 30; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
   }
-  #menu button { display: block; width: 100%; padding: 5px 10px; text-align: left; color: var(--text); }
+  #menu button, #shareBox button { display: block; width: 100%; padding: 5px 10px; text-align: left; color: var(--text); }
   #sug { /* lo que coincide con lo que se va escribiendo en un campo de símbolo */
     position: fixed; z-index: 30; padding: 4px; overflow-y: auto; overscroll-behavior: contain; user-select: none;
     background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
@@ -230,6 +239,14 @@
   }
   #toast.calm { background: #1e2733; border-color: #3a4656; color: var(--text); box-shadow: 0 4px 16px rgba(0, 0, 0, .4); }
   #toast button { flex: none; margin: -3px -7px -3px 0; color: var(--accent); font-weight: 600; }
+  #pic { /* la imagen, cuando el navegador no dejó copiarla ni compartirla */
+    position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    padding: 14px; background: rgba(5, 8, 12, .88); text-align: center;
+  }
+  #pic img { max-width: 100%; max-height: calc(100% - 60px); border: 1px solid var(--line); }
+  #copyText { display: block; width: 100%; margin: 4px 0; padding: 5px 7px; resize: vertical; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; font: inherit; }
+  #cfg .data button { border-color: var(--line); color: var(--text); }
+  #cfg .data button.sure { color: var(--down); }
   [hidden] { display: none !important; }
   /* Solo en velas.andino.trade: la app vieja de la tienda pide actualizarse. */
   #nueva { display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: #2b2410; border-bottom: 1px solid #5c4a12; color: #ffe1a1; }
@@ -256,6 +273,9 @@
     #tabAdd { margin-bottom: 1px; min-width: 36px; }
     .legend.ind { left: calc(var(--eye) + 35px); }
     #menu button { padding: 5px 14px; }
+    #shareBox button { padding: 5px 16px; min-height: 40px; font-size: 14px; }
+    #shareBtn { margin-bottom: 1px; min-width: 40px; }
+    #copyText { font-size: 16px; }
     #toast { bottom: 80px; } /* por encima del ojo, que con el panel oculto queda abajo */
     .sg { height: 44px; gap: 10px; padding: 0 10px; font-size: 14px; }
     .sg .tk { min-width: 72px; font-size: 15px; }
@@ -315,6 +335,7 @@
 <nav id="tabs" aria-label="Pestañas">
   <div id="tabList" role="tablist"></div>
   <button id="tabAdd" type="button" title="Pestaña nueva, con BTC (Alt+N)" aria-label="Pestaña nueva">+</button>
+  <button id="shareBtn" type="button" title="Compartir: enlace o imagen" aria-label="Compartir" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M8 10V1.8M5 4.6l3-2.8 3 2.8"/><path d="M4.5 7H3v7.2h10V7h-1.5"/></svg></button>
 </nav>
 <header id="bar">
   <form id="symForm"><input id="sym" type="search" spellcheck="false" autocomplete="off" autocapitalize="characters" autocorrect="off" enterkeyhint="go" aria-label="Símbolo" title="Cripto de Binance o símbolo de la bolsa. Escribe el símbolo o el nombre y elige de la lista; Enter abre el primero (sol → SOLUSDT, aapl → $AAPL)"></form>
@@ -510,6 +531,16 @@
     </select></div>
     <div class="row"><label><input type="checkbox" data-k="hollow"> Velas huecas cuando suben</label></div>
 
+    <h3>Tus datos</h3>
+    <p class="about">Tu lista, tus dibujos y tus ajustes están solo en este aparato. Con una copia los pasas a otro.</p>
+    <div class="row data"><button id="copySave" type="button">Guardar copia</button><button id="copyOpen" type="button">Traer copia</button></div>
+    <div id="copyBox" class="data" hidden>
+      <textarea id="copyText" rows="3" spellcheck="false" autocomplete="off" placeholder="Pega aquí la copia, o elige el archivo" aria-label="Copia para traer"></textarea>
+      <div class="row"><button id="copyUse" type="button">Traer lo pegado</button><button id="copyPick" type="button">Elegir archivo</button></div>
+      <input id="copyFile" type="file" accept=".txt,.json,text/plain,application/json" aria-label="Archivo de la copia" hidden>
+    </div>
+    <div class="row data"><button id="wipeBtn" type="button">Borrar lista, dibujos y ajustes</button></div>
+
     <h3>Acerca de</h3>
     <div class="row" id="langRow"><span>Idioma</span><span class="grow"></span><button type="button" data-lang="es" lang="es">Español</button><button type="button" data-lang="en" lang="en">English</button></div>
     <p class="about">Velas es de MiCapi S.A.S. Es informativa: no es asesoría financiera ni una recomendación de inversión.</p>
@@ -525,6 +556,8 @@
 
 <div id="menu" role="menu" hidden><button type="button" role="menuitem">Abrir en una pestaña nueva</button></div>
 <div id="sug" role="listbox" aria-label="Símbolos que coinciden" hidden></div>
+<div id="shareBox" role="menu" aria-label="Compartir" hidden><button type="button" role="menuitem" data-do="link">Copiar enlace</button><button type="button" role="menuitem" data-do="image">Copiar imagen</button><button type="button" role="menuitem" data-do="save">Guardar imagen</button></div>
+<div id="pic" role="dialog" aria-label="Imagen de la gráfica" hidden><img alt="Imagen de la gráfica"><span>Guarda o copia la imagen con el botón derecho, o dejando el dedo sobre ella.</span><button type="button">Cerrar</button></div>
 <div id="toast" hidden role="alert"></div>
 
 <script src="vendor/lightweight-charts.standalone.production.js"></script>
