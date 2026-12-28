@@ -78,6 +78,7 @@
     'sin datos': 'no data',
     'en vivo': 'live',
     'reconectando': 'reconnecting',
+    'cada 10 s': 'every 10 s',
     'mercado cerrado': 'market closed',
     'dato de hace {n} min': 'data {n} min old',
     // Avisos

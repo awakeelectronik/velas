@@ -22,7 +22,9 @@ export const done = () => { console.log(fails ? `\n${fails} FALLARON` : '\nTODO 
 // phone = { w, h, dpr }: emula un teléfono táctil de ese tamaño. profile = carpeta de perfil que se
 // conserva entre lanzamientos (para probar lo que queda guardado: service worker y caché). lang = el
 // idioma del navegador: español, salvo que se pida otro (el headless dice en-US y la app saldría en inglés).
+const MAS = +(process.env.VELAS_PUERTO || 0); // corre los puertos, para probar dos versiones a la vez
 export async function launch(url = URL_, { port = 9377, w = 1400, h = 900, preload = '', args = [], phone = null, profile = null, lang = 'es' } = {}) {
+  port += MAS;
   if (phone) { w = phone.w; h = phone.h; }
   const prof = profile || fs.mkdtempSync(path.join(TMP, 'prof-'));
   if (profile) fs.mkdirSync(profile, { recursive: true });

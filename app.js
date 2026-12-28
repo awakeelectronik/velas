@@ -143,7 +143,6 @@
   const MAX_BARS = 5000;  // techo de historia en memoria
   const MAX_TABS = 20;    // techo de pestañas abiertas
   const QUOTES = ['USDT', 'USDC', 'FDUSD', 'TUSD', 'BTC', 'ETH', 'BNB', 'EUR', 'TRY', 'BRL', 'DAI'];
-  const TZ_SHIFT = -new Date().getTimezoneOffset() * 60; // la librería pinta en UTC
 
   const COL = {
     up: '#26a69a', down: '#ef5350', volUp: 'rgba(38,166,154,.28)', volDown: 'rgba(239,83,80,.28)',
@@ -545,17 +544,28 @@
   });
 
   // ---------- Datos: REST ----------
-  async function fetchKlines(symbol, interval, extra) {
+  // Todo pedido lleva plazo: con una red que se traga los paquetes, sin él se quedaba en «cargando»
+  // sin probar el otro servidor, y la bolsa dejaba de actualizarse diciendo «en vivo». El plazo cubre
+  // también el cuerpo: una respuesta cortada a la mitad es una falla de ese servidor.
+  async function ask4(url, ms) { // → { status, ok, body } (body = el JSON, si contestó bien)
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms);
+    try {
+      const r = await fetch(url, { signal: ctl.signal });
+      return { status: r.status, ok: r.ok, body: r.ok ? await r.json() : null };
+    } finally { clearTimeout(timer); }
+  }
+  const WAIT = 8000, WAIT_API = 26000; // la API propia puede estar esperando a Yahoo: nginx le da 25 s
+  async function fetchKlines(symbol, interval, extra, ms) {
     const m = marketOf(symbol);
     let lastErr;
     for (const host of m.rest) {
       let res;
       try {
-        res = await fetch(`${host}${m.path}?symbol=${encodeURIComponent(rawOf(symbol))}&interval=${interval}&limit=${PAGE}${extra || ''}${host === API ? YO : ''}`);
+        res = await ask4(`${host}${m.path}?symbol=${encodeURIComponent(rawOf(symbol))}&interval=${interval}&limit=${PAGE}${extra || ''}${host === API ? YO : ''}`, ms || (host === API ? WAIT_API : WAIT));
       } catch (e) { lastErr = e; continue; }
       if (res.status === 400) { const e = new Error('símbolo'); e.badSymbol = true; throw e; }
       if (!res.ok) { lastErr = new Error('HTTP ' + res.status); continue; }
-      const j = await res.json();
+      const j = res.body;
       if (Array.isArray(j)) return j;
       j.rows.meta = j.meta; // la bolsa responde { rows, meta }
       return j.rows;
@@ -594,10 +604,10 @@
   }
   // Las velas de iv con la forma de fetchKlines. .full = la fuente llenó la página (hay más);
   // .tail = velas de la base dentro de la última (solo al agregar).
-  async function fetchBars(symbol, iv, extra) {
+  async function fetchBars(symbol, iv, extra, ms) {
     const p = planOf(symbol, iv);
     if (!p) { const e = new Error('temporalidad'); e.badIv = true; throw e; }
-    const base = await fetchKlines(symbol, p.base, extra);
+    const base = await fetchKlines(symbol, p.base, extra, ms);
     const full = base.length >= PAGE;
     if (!p.agg) { base.full = full; return base; }
     const rows = aggregate(base, iv);
@@ -606,15 +616,22 @@
     return rows;
   }
   let aggTail = []; // velas de la base dentro de la última vela agregada, para el stream
-  function shiftFor(interval) { return ivMs(interval) < 864e5 ? TZ_SHIFT : 0; }
-  function push(row, shift) {
-    D.ms.push(row[0]); D.t.push(row[0] / 1000 + shift);
+  let sealed = false; // el stream ya dio el cierre definitivo de la última vela (de la base, si se agrega)
+  // La librería pinta en UTC, así que a cada vela de menos de un día se le da la hora que marcaba el
+  // reloj de aquí en ese momento: donde hay horario de verano, el desfase no es el mismo todo el año.
+  // Al atrasarse el reloj una hora se repite; como los tiempos tienen que ir en aumento, esas velas
+  // van a un segundo una de otra hasta que el reloj las alcanza. prev = el tiempo de la anterior.
+  function wall(ms, prev) {
+    const t = ms / 1000 - (ivMs(cfg.interval) < 864e5 ? new Date(ms).getTimezoneOffset() * 60 : 0);
+    return prev === undefined || t > prev ? t : prev + 1;
+  }
+  function push(row) {
+    D.ms.push(row[0]); D.t.push(wall(row[0], D.t[D.t.length - 1]));
     D.o.push(+row[1]); D.h.push(+row[2]); D.l.push(+row[3]); D.c.push(+row[4]); D.v.push(+row[5]);
   }
-  function setRows(rows, interval) {
+  function setRows(rows) {
     for (const k in D) D[k].length = 0;
-    const shift = shiftFor(interval);
-    for (const r of rows) push(r, shift);
+    for (const r of rows) push(r);
   }
   function detectPrecision(rows) {
     let p = 0;
@@ -668,9 +685,9 @@
     if (meta && meta.name) cfg.names[symbol] = meta.name;
     const tab = cfg.tabs[cfg.tab]; // una carga pedida desde otra pestaña no llega hasta aquí: cambiar de pestaña la descarta
     cfg.symbol = tab.s = symbol; cfg.interval = tab.iv = interval; save();
-    noMore = !rows.full; aggTail = rows.tail || [];
+    noMore = !rows.full; aggTail = rows.tail || []; sealed = false; dataAt = Date.now();
     swapping = true;
-    try { setRows(rows, interval); precision = detectPrecision(rows); present(); } finally { swapping = false; }
+    try { setRows(rows); precision = detectPrecision(rows); present(); } finally { swapping = false; }
     resetView(false); // una escala movida a mano no sirve para otro par ni otra temporalidad
     syncBar();
     connect();
@@ -781,9 +798,11 @@
     return S ? c.last + Math.floor(k / S) * WEEK + c.slots[k % S] : addIv(c.iv, c.last, k + 1);
   }
   function futCount(ms) { const c = tpl(); return Math.max(0, opened(c, ms) - c.skip); } // cuántas velas futuras han abierto a esa hora
+  let futT = []; // el tiempo de cada vela futura en la gráfica
   function setFuture() {
-    const shift = shiftFor(cfg.interval);
-    futS.setData(D.ms.length ? Array.from({ length: futN }, (_, k) => ({ time: futAt(k) / 1000 + shift })) : []);
+    let t = D.t[D.t.length - 1];
+    futT = D.ms.length ? Array.from({ length: futN }, (_, k) => (t = wall(futAt(k), t))) : [];
+    futS.setData(futT.map((time) => ({ time })));
   }
 
   // Más historia al desplazarse a la izquierda; más futuro si se va muy a la derecha.
@@ -815,12 +834,14 @@
       if (!rows.length) return;
       await chartSettled();
       if (my !== gen || D.ms[0] !== first) return; // mientras tanto cambió la historia
-      const old = { ...D }, shift = shiftFor(cfg.interval);
+      const old = { ...D };
       swapping = true;
       try {
         for (const k in D) D[k] = [];
-        for (const r of rows) push(r, shift);
+        for (const r of rows) push(r);
+        const n = D.t.length;
         for (const k in D) D[k] = D[k].concat(old[k]);
+        for (let i = n; i < D.t.length; i++) D.t[i] = wall(D.ms[i], D.t[i - 1]);
         legendIdx = -1;
         renderAll();
       } finally { swapping = false; }
@@ -845,24 +866,39 @@
       return true;
     }
     for (const k in D) D[k].length = from;
-    const shift = shiftFor(cfg.interval);
-    for (const r of rows) push(r, shift);
+    for (const r of rows) push(r);
     schedule(true);
     return true;
   }
 
-  // Desde dónde se pide la cola: la penúltima vela; si se agrega, la última (cabe en una página).
-  function tailStart() { const n = D.ms.length; return D.ms[Math.max(0, n - (planOf(cfg.symbol, cfg.interval).agg ? 1 : 2))]; }
-  // Rellena lo que faltó mientras el stream estuvo caído.
+  // Desde dónde se pide la cola: la penúltima vela, que así queda con su cierre definitivo. Si se
+  // agrega y dos velas no caben en una página, la última.
+  function tailStart() {
+    const n = D.ms.length, p = planOf(cfg.symbol, cfg.interval);
+    return D.ms[Math.max(0, n - (p.agg && 2 * ivMs(cfg.interval) / ivMs(p.base) >= PAGE - 2 ? 1 : 2))];
+  }
+  // Rellena lo que faltó mientras el stream estuvo caído. Va una a la vez por gráfica: con un hueco,
+  // cada mensaje del stream pide otra; las que llegan entretanto se resuelven con una más al final, y
+  // si la red falla se espera antes de insistir.
+  let syncing = { gen: -1 };
   async function resync() {
-    const my = gen, n = D.ms.length;
-    if (!n) return;
+    if (!D.ms.length) return;
+    if (syncing.gen === gen) { syncing.again = true; return; }
+    const s = syncing = { gen, again: false };
+    let ok = false;
     try {
       const start = tailStart();
       const rows = await fetchBars(cfg.symbol, cfg.interval, `&startTime=${start}`);
-      if (my !== gen || !rows.length) return;
-      if (!applyTail(rows, start)) load(cfg.symbol, cfg.interval);
-    } catch { setTimeout(() => { if (my === gen) resync(); }, 5000); }
+      if (s.gen !== gen) return;
+      ok = !rows.length || applyTail(rows, start) || await load(cfg.symbol, cfg.interval) !== null;
+    } catch { /* se reintenta abajo */ }
+    if (s.gen !== gen) return; // otra gráfica: la suya va aparte
+    if (ok) { dataAt = restAt = Date.now(); if (marketOf(cfg.symbol).ws) wsStatus(); }
+    setTimeout(() => {
+      if (syncing !== s) return;
+      syncing = { gen: -1 };
+      if ((!ok || s.again) && s.gen === gen) resync();
+    }, ok ? 0 : 5000);
   }
 
   // La bolsa no tiene stream: se vuelve a pedir la cola cada 5 s, o cada minuto si está cerrada.
@@ -878,7 +914,7 @@
     if (document.hidden || !n) return; // se reanuda al volver a la pestaña
     try {
       const start = tailStart();
-      const rows = await fetchBars(cfg.symbol, cfg.interval, `&startTime=${start}`);
+      const rows = await fetchBars(cfg.symbol, cfg.interval, `&startTime=${start}`, 15000);
       if (my !== gen) return;
       if (rows.meta) meta = rows.meta;
       if (rows.length && !applyTail(rows, start)) { load(cfg.symbol, cfg.interval); return; }
@@ -893,12 +929,17 @@
   function liveStatus() { // estado de la conexión del símbolo que está en pantalla
     if (!D.ms.length) setStatus('wait', tr('sin datos'));
     else if (!marketOf(cfg.symbol).ws) pollStatus();
-    else if (ws && ws.readyState === 1) setStatus('live', tr('en vivo'));
+    else wsStatus();
+  }
+  function wsStatus() { // cripto: por el stream o, si no abre, preguntando cada 10 s (ver watch)
+    if (ws && ws.readyState === 1) setStatus('live', tr('en vivo'));
+    else if (Date.now() - restAt < 25000) setStatus('live', tr('cada 10 s'));
     else setStatus('wait', tr('reconectando'));
   }
 
   // ---------- Datos: stream en vivo ----------
   let ws = null, wsHost = 0, wsRetry = 0, wsTimer = 0, lastMsg = 0, wasDown = false;
+  let dataAt = 0, restAt = 0; // última vez que llegaron datos de la gráfica que se ve; restAt: por consulta, tras un resync
   function closeWs() {
     clearTimeout(wsTimer); clearTimeout(pollTimer);
     const s = ws; ws = null;
@@ -921,7 +962,7 @@
       if (wasDown) { wasDown = false; resync(); }
     };
     s.onmessage = (ev) => {
-      lastMsg = Date.now();
+      lastMsg = dataAt = Date.now();
       let k;
       try { k = JSON.parse(ev.data).k; } catch { return; }
       if (k && k.s === raw && k.i === base) { if (base === cfg.interval) onKline(k); else onBaseKline(k, base); }
@@ -930,7 +971,7 @@
       if (ws !== s) return;
       ws = null; wasDown = true;
       if (!opened) wsHost++;
-      setStatus('wait', tr('reconectando'));
+      wsStatus();
       wsTimer = setTimeout(connect, Math.min(30000, 1000 * 2 ** wsRetry++));
     };
   }
@@ -939,40 +980,64 @@
     if (last < 0) return;
     if (k.t === D.ms[last]) {
       D.o[last] = +k.o; D.h[last] = +k.h; D.l[last] = +k.l; D.c[last] = +k.c; D.v[last] = +k.v;
+      sealed = !!k.x;
       schedule(false);
     } else if (k.t === addIv(cfg.interval, D.ms[last], 1)) {
-      push([k.t, k.o, k.h, k.l, k.c, k.v], shiftFor(cfg.interval));
+      newBar(k);
+      push([k.t, k.o, k.h, k.l, k.c, k.v]);
       if (D.ms.length > MAX_BARS + 500) for (const key in D) D[key].splice(0, 500);
       schedule(true);
     } else if (k.t > D.ms[last]) {
       resync();
     }
   }
+  // Llega la vela siguiente. Si el stream no dio el cierre de la anterior (cerró mientras se conectaba),
+  // la que hay quedó con un precio de paso: se pide de nuevo.
+  function newBar(k) { if (!sealed) setTimeout(resync, 0); sealed = !!k.x; }
   // Al agregar llegan velas de la base: se funden en la última (o abren la siguiente).
   function onBaseKline(k, base) {
     const last = D.ms.length - 1;
     if (last < 0) return;
     const r = [k.t, k.o, k.h, k.l, k.c, k.v], b = bucketOf(cfg.interval, k.t), tl = aggTail[aggTail.length - 1];
     if (b === D.ms[last]) {
-      if (tl && k.t === tl[0]) aggTail[aggTail.length - 1] = r;
-      else if (!tl || k.t === addIv(base, tl[0], 1)) aggTail.push(r);
+      if (tl && k.t === tl[0]) { aggTail[aggTail.length - 1] = r; sealed = !!k.x; }
+      else if (!tl || k.t === addIv(base, tl[0], 1)) { aggTail.push(r); newBar(k); }
       else { if (k.t > tl[0]) resync(); return; }
       const a = aggregate(aggTail, cfg.interval)[0];
       D.o[last] = +a[1]; D.h[last] = +a[2]; D.l[last] = +a[3]; D.c[last] = +a[4]; D.v[last] = +a[5];
       schedule(false);
     } else if (b === addIv(cfg.interval, D.ms[last], 1) && (!tl || k.t === addIv(base, tl[0], 1))) {
-      aggTail = [r];
-      push([b, k.o, k.h, k.l, k.c, k.v], shiftFor(cfg.interval));
+      aggTail = [r]; newBar(k);
+      push([b, k.o, k.h, k.l, k.c, k.v]);
       if (D.ms.length > MAX_BARS + 500) for (const key in D) D[key].splice(0, 500);
       schedule(true);
     } else if (b > D.ms[last]) {
       resync();
     }
   }
-  // Tras suspender el equipo el socket puede quedar mudo sin cerrarse.
+  // Vigila que la cripto siga llegando. Hay redes (oficinas, antivirus) que cortan el stream, y tras
+  // suspender el equipo puede quedar mudo sin cerrarse: a los 10 s sin datos (15 s si el stream dice
+  // estar abierto: un par con pocos negocios calla de verdad) se pregunta por consulta, y se sigue así
+  // cada 10 s hasta que vuelva. A los dos minutos mudo se abre otro.
   setInterval(() => {
-    if (ws && ws.readyState === 1 && Date.now() - lastMsg > 120000) { wasDown = true; connect(); }
-  }, 30000);
+    if (!D.ms.length || document.hidden || !marketOf(cfg.symbol).ws) return;
+    const up = ws && ws.readyState === 1, now = Date.now();
+    if (up && now - lastMsg > 120000) { wasDown = true; connect(); }
+    if (now - dataAt > (up ? 15000 : 9500)) resync();
+    if (!up) wsStatus();
+  }, 2500);
+  // En el teléfono, tras un minuto fuera de la vista el stream se suelta: nadie lo mira y gasta datos
+  // y batería. En el computador sigue, que el precio va en el título de la pestaña. Al volver, lo que
+  // pasó entretanto se pide enseguida, sin esperar a que el stream abra.
+  let napTimer = 0, napping = false;
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(napTimer);
+    if (!D.ms.length || !marketOf(cfg.symbol).ws) return;
+    if (document.hidden) { if (touchUi.matches) napTimer = setTimeout(() => { napping = true; closeWs(); }, 60000); return; }
+    if (Date.now() - dataAt > 5000) resync();
+    if (napping) { wasDown = true; wsRetry = 0; connect(); }
+    napping = false;
+  });
   addEventListener('online', () => { if (D.ms.length) { wasDown = true; wsRetry = 0; connect(); } });
 
   // ---------- Barra superior ----------
@@ -1161,7 +1226,7 @@
     if (catBusy || Date.now() - cat.at < 864e5) return;
     catBusy = true;
     const get = async (m, path) => {
-      for (const host of m.rest) { try { const r = await fetch(host + path); if (r.ok) return await r.json(); } catch { /* el siguiente */ } }
+      for (const host of m.rest) { try { const r = await ask4(host + path, 15000); if (r.ok) return r.body; } catch { /* el siguiente */ } }
       return null;
     };
     // Sin los pares retirados (su último día de negocios quedó atrás) ni los futuros con vencimiento (BTCUSDT_261225).
@@ -1582,7 +1647,7 @@
     const t = cfg.tabs[cfg.tab];
     if (!D.ms.length) { snaps.delete(t); return; }
     snaps.set(t, {
-      D: { ...D }, meta, precision, noMore, range: chart.timeScale().getVisibleLogicalRange(),
+      D: { ...D }, meta, precision, noMore, aggTail, range: chart.timeScale().getVisibleLogicalRange(),
       // de cada panel, la escala de precio si se movió a mano (null = automática)
       scales: panes.map((_, i) => { const ps = chart.priceScale('right', i); return ps.options().autoScale ? null : ps.getVisibleRange(); }),
     });
@@ -1596,6 +1661,7 @@
     try {
       for (const k in D) D[k] = snap ? snap.D[k] : [];
       meta = snap ? snap.meta : null;
+      aggTail = snap ? snap.aggTail : []; sealed = false; dataAt = Date.now(); restAt = 0;
       if (snap) { precision = snap.precision; noMore = snap.noMore; }
       present();
     } finally { swapping = false; }
@@ -2061,7 +2127,7 @@
     if (e.pointerType === 'mouse') return;
     const i = t == null ? -1 : logicalOf(t), n = D.t.length;
     if (i < 0 || p == null || !isFinite(p)) { uncross(); return; }
-    chart.setCrosshairPosition(p, i < n ? D.t[i] : futAt(i - n) / 1000 + shiftFor(cfg.interval), candleS);
+    chart.setCrosshairPosition(p, i < n ? D.t[i] : futT[i - n] || wall(futAt(i - n)), candleS);
     crossed = true;
   }
   function uncross() { if (crossed) { crossed = false; chart.clearCrosshairPosition(); } }
