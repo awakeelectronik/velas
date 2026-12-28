@@ -104,5 +104,6 @@ async function sinStream() {
   } finally { await b.close(); }
 }
 
-await Promise.all([horario(), plazos(), bolsaMuda(), cierres(), pestanas(), sinStream()]);
+const r = await Promise.allSettled([horario(), plazos(), bolsaMuda(), cierres(), pestanas(), sinStream()]); // cada una cierra su navegador
+for (const x of r) if (x.status === 'rejected') ok('la prueba terminó', false, x.reason.stack);
 done();

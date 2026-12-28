@@ -220,8 +220,11 @@
 
   #toast {
     position: absolute; left: 50%; bottom: 36px; transform: translateX(-50%); z-index: 20;
+    display: flex; align-items: center; gap: 10px; max-width: calc(100% - 16px); width: max-content;
     padding: 7px 12px; border-radius: 5px; background: #2a1c1f; border: 1px solid #5a2b31; color: #ffc9cd;
   }
+  #toast.calm { background: #1e2733; border-color: #3a4656; color: var(--text); box-shadow: 0 4px 16px rgba(0, 0, 0, .4); }
+  #toast button { flex: none; margin: -3px -7px -3px 0; color: var(--accent); font-weight: 600; }
   [hidden] { display: none !important; }
   /* Solo en velas.andino.trade: la app vieja de la tienda pide actualizarse. */
   #nueva { display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: #2b2410; border-bottom: 1px solid #5c4a12; color: #ffe1a1; }

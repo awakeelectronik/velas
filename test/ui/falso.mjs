@@ -3,13 +3,13 @@
 // Dentro de la página queda window.red: rest y ws dicen cómo se portan, y tick() manda una vela.
 //   rest: 'ok' | 'falla' (sin red) | 'mudo' (no contesta nunca)    mudos: servidores que no contestan
 //   ws:   'ok' | 'cortado' (no abre)                                ahora: fija la hora (ms)
+export const precio = (s, ms) => { const m = ms / 6e4; return (/BTC/.test(s) ? 60000 : /ETH/.test(s) ? 3000 : 150) * (1 + 0.1 * Math.sin(m / 9000) + 0.03 * Math.sin(m / 700) + 0.006 * Math.sin(m / 41)); };
 export const falso = (opt = {}) => `(() => {
   const N = window.red = Object.assign({ rest: 'ok', ws: 'ok', mudos: [], pedidos: [], socks: [], sinVolumen: false, noHay: [] }, ${JSON.stringify(opt)});
   if (N.ahora) { const t0 = performance.now(), base = N.ahora; Date.now = () => Math.round(base + performance.now() - t0); }
   const U = { m: 6e4, h: 36e5, d: 864e5, w: 6048e5 }, W0 = 4 * 864e5;
   const largo = (iv) => parseInt(iv, 10) * U[iv.slice(-1)];
-  const base = (s) => (/BTC/.test(s) ? 60000 : /ETH/.test(s) ? 3000 : 150);
-  N.px = (s, ms) => { const m = ms / 6e4; return base(s) * (1 + 0.1 * Math.sin(m / 9000) + 0.03 * Math.sin(m / 700) + 0.006 * Math.sin(m / 41)); };
+  N.px = ${precio};
   N.vela = (s, iv, t, hasta) => {
     const L = largo(iv), fin = Math.min(t + L, hasta || t + L), P = [];
     for (let k = 0; k <= 12; k++) P.push(N.px(s, t + (fin - t) * k / 12));

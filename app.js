@@ -247,10 +247,23 @@
     }
     return o;
   }
-  function loadCfg() {
-    let raw = {};
-    try { raw = JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch { /* guardado ilegible */ }
-    const c = merge(clone(DEFAULTS), raw);
+  // Lo guardado (o traído de otro aparato, o de otra ventana) → una configuración completa y sana: lo
+  // que falte o no tenga sentido queda como de fábrica. Los rangos son los de los campos del panel.
+  const isColor = (v) => /^#[0-9a-f]{6}$/i.test(v);
+  function cleanCfg(raw) {
+    const c = merge(clone(DEFAULTS), raw), F0 = DEFAULTS;
+    const num = (o, k, def, lo, hi, int) => { o[k] = o[k] >= lo && o[k] <= hi ? (int ? Math.round(o[k]) : o[k]) : def[k]; };
+    const one = (o, k, def, list) => { if (!list.includes(o[k])) o[k] = def[k]; };
+    c.ma.forEach((m, i) => { num(m, 'len', F0.ma[i], 1, 500, true); one(m, 'type', F0.ma[i], ['EMA', 'SMA']); if (!isColor(m.color)) m.color = F0.ma[i].color; });
+    for (const k of ['bbLen', 'kcLen']) num(c.sqz, k, F0.sqz, 2, 500, true);
+    for (const k of ['bbMult', 'kcMult']) num(c.sqz, k, F0.sqz, 0.1, 10);
+    num(c.adx, 'len', F0.adx, 2, 500, true); num(c.adx, 'smooth', F0.adx, 1, 500, true); num(c.adx, 'level', F0.adx, 0, 100, true);
+    one(c.adx, 'mode', F0.adx, ['wilder', 'sma']);
+    for (const k of ['ret', 'phy']) c.fib[k].forEach((L, i) => { num(L, 'v', F0.fib[k][i], -10, 50); if (!isColor(L.color)) L.color = F0.fib[k][i].color; });
+    for (const k of Object.keys(c.drawDef)) { // las opciones pasan por el mismo filtro que las de un dibujo
+      const d = cleanDraw({ ...c.drawDef[k], k, t1: 0, p1: 1, t2: 1, p2: 1, sl: 1, text: 'x' });
+      for (const o of Object.keys(c.drawDef[k])) c.drawDef[k][o] = d[o];
+    }
     c.lists = Array.isArray(raw.lists) ? cleanLists(raw.lists) : seedLists(Array.isArray(raw.favs) ? raw.favs : []);
     if (Array.isArray(raw.lists) && !(raw.v >= 2)) toBolsa(c.lists);
     c.v = 2;
@@ -280,6 +293,26 @@
     c.symbol = c.tabs[c.tab].s; c.interval = c.tabs[c.tab].iv;
     return c;
   }
+  const readKey = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+  const writeKey = (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } }; // false: sin almacenamiento o lleno
+  const parseCfg = (text) => { try { const o = JSON.parse(text); return o && typeof o === 'object' && !Array.isArray(o) ? o : null; } catch { return null; } };
+  // Una vez al día, al abrir, queda una copia de lo guardado (LAST). Si un día no se puede leer, lo
+  // ilegible se aparta en BROKEN antes de que el primer guardado lo pise, y se abre esa copia.
+  const LAST = 'velas.cfg.ayer', BROKEN = 'velas.cfg.roto';
+  let news = ''; // lo que haya que decir de esto al abrir
+  function loadCfg() {
+    const text = readKey(STORE), copy = parseCfg(readKey(LAST));
+    let raw = parseCfg(text);
+    if (raw) {
+      const day = new Date().toDateString();
+      if (!copy || copy.day !== day) writeKey(LAST, `{"day":${JSON.stringify(day)},"cfg":${text}}`);
+    } else if (text) {
+      writeKey(BROKEN, text);
+      raw = copy && copy.cfg && typeof copy.cfg === 'object' ? copy.cfg : null;
+      news = raw ? 'Lo guardado no se pudo leer: se abrió la última copia.' : 'Lo guardado no se pudo leer: se abrió como nueva.';
+    }
+    return cleanCfg(raw || {});
+  }
   // La primera lista se sembró con perpetuos de Binance porque aún no había bolsa: pasan a la bolsa,
   // junto con los dos símbolos de la lista original que Binance no tenía.
   const V1_PERPS = {
@@ -291,7 +324,116 @@
     for (const l of lists) l.items = l.items.flatMap((x) => (V1_PERPS[x] || [x]).filter((y) => y === x || !have.has(y)));
   }
   let cfg = loadCfg();
-  const save = () => { try { localStorage.setItem(STORE, JSON.stringify(cfg)); } catch { /* modo privado */ } };
+
+  // ---- Guardar ----
+  // Puede haber varias ventanas abiertas y todas guardan en el mismo sitio. base es lo guardado como
+  // esta ventana lo conoce: lo que en cfg es distinto lo cambió ella, y lo que en el almacenamiento es
+  // distinto lo cambió otra. Al guardar se juntan los dos cambios (adopt) en vez de pisar lo de la otra.
+  const VIEW = ['symbol', 'interval', 'tabs', 'tab', 'side']; // qué se está viendo: es de cada ventana
+  const S = JSON.stringify;
+  let base = clone(cfg), baseText = readKey(STORE), frozen = false, warned = false;
+  const drawKey = (d) => S(Object.keys(d).sort().map((k) => [k, d[k]])); // el mismo dibujo, con sus opciones en cualquier orden
+  const sameDraws = (a, b) => a.length === b.length && a.every((d, i) => drawKey(d) === drawKey(b[i]));
+  function mergeDraws(from, mine, to) { // a lo mío, lo que cambió de from a to: sale lo que quitó y entra lo que puso
+    const F0 = new Set(from.map(drawKey)), T = new Set(to.map(drawKey)), M = new Set(mine.map(drawKey));
+    return [...mine.filter((d) => T.has(drawKey(d)) || !F0.has(drawKey(d))), ...to.filter((d) => !F0.has(drawKey(d)) && !M.has(drawKey(d)))];
+  }
+  function setDraws(s, list) { if (list.length) cfg.draws[s] = list; else delete cfg.draws[s]; }
+  function adopt(text) { // trae a cfg lo que guardó otra ventana → si cambió algo
+    const raw = parseCfg(text);
+    baseText = text;
+    if (!raw) return false;
+    const t = cleanCfg(raw);
+    let changed = false;
+    for (const k of Object.keys(cfg)) {
+      if (VIEW.includes(k)) continue;
+      if (k === 'names') cfg.names = { ...t.names, ...cfg.names };
+      else if (k === 'draws') {
+        for (const s of new Set([...Object.keys(t.draws), ...Object.keys(base.draws)])) {
+          const was = base.draws[s] || [], now = t.draws[s] || [];
+          if (!sameDraws(was, now)) { setDraws(s, mergeDraws(was, cfg.draws[s] || [], now)); changed = true; }
+        }
+      } else if (S(cfg[k]) === S(base[k]) && S(t[k]) !== S(base[k])) { cfg[k] = t[k]; changed = true; }
+    }
+    base = t;
+    if (changed && sel && !drawsOf(cfg.symbol).includes(sel)) sel = hov = cfgFor = null;
+    return changed;
+  }
+  // quiet: no lo pidió quien la usa (abrir un símbolo guarda la pestaña). all: el paso de deshacer
+  // lleva también los interruptores (volumen, logarítmica…), que por separado no cuentan como paso.
+  function save(quiet, all) {
+    if (frozen) return;
+    const text = readKey(STORE);
+    if (text !== baseText && text !== null) adopt(text);
+    record(all);
+    const out = S(cfg);
+    // Lleno: el catálogo de símbolos se suelta, que se vuelve a bajar.
+    if (writeKey(STORE, out) || (dropKey(CAT) && writeKey(STORE, out))) baseText = out;
+    else if (!quiet && !warned) { warned = true; toast(tr('No se pudo guardar en este aparato: lo que cambies se pierde al cerrar.')); }
+    base = JSON.parse(out);
+  }
+  function dropKey(k) { try { localStorage.removeItem(k); return true; } catch { return false; } }
+  // Otra ventana guardó: se trae enseguida, salvo que aquí haya algo a medio hacer.
+  let lateTimer = 0;
+  function late() {
+    clearTimeout(lateTimer);
+    const ae = document.activeElement;
+    if (grab || draft || editing || drag || (ae && ae.classList.contains('inl'))) { lateTimer = setTimeout(late, 400); return; }
+    const text = readKey(STORE);
+    if (!frozen && text !== null && text !== baseText && adopt(text)) applyCfg();
+  }
+  addEventListener('storage', (e) => {
+    if (e.key !== STORE || frozen) return;
+    if (e.newValue === null) { frozen = true; location.reload(); } else late(); // borrado todo desde otra ventana: esta no lo vuelve a escribir
+  });
+  // Pide al navegador que no borre lo guardado cuando limpie por falta de espacio. Se hace al guardar
+  // algo que valga la pena; no en Firefox, que lo pregunta con un aviso.
+  let kept = false;
+  function keep() {
+    if (kept || !navigator.storage || !navigator.storage.persist || /Firefox/.test(navigator.userAgent)) return;
+    kept = true;
+    navigator.storage.persisted().then((y) => y || navigator.storage.persist()).catch(() => { /* no lo permite: queda como siempre */ });
+  }
+
+  // ---- Deshacer ----
+  // Todo cambio pasa por save(): ahí se compara con lo último guardado y, si cambió algo de STEPS,
+  // queda un paso { before, after }. Van en memoria, hasta 50. Lo que se escribe seguido (un precio
+  // en las opciones) es un solo paso.
+  const STEPS = ['draws', 'lists', 'ma', 'sqz', 'adx', 'fib', 'ivs'], TOGGLES = ['panel', 'volume', 'log', 'drawDef'];
+  const undos = [], redos = [];
+  let undoing = false;
+  const print = (k, v) => S(k === 'lists' ? v.map((l) => [l.name, l.items]) : v); // plegar una sección no es un cambio
+  function record(all) {
+    if (undoing) return;
+    const keys = (all ? [...STEPS, ...TOGGLES] : STEPS).filter((k) => print(k, cfg[k]) !== print(k, base[k]));
+    if (!keys.length) return;
+    const syms = keys.includes('draws') ? [...new Set([...Object.keys(cfg.draws), ...Object.keys(base.draws)])].filter((s) => S(cfg.draws[s]) !== S(base.draws[s])) : [];
+    const take = (o) => Object.fromEntries(keys.map((k) => [k, clone(k === 'draws' ? Object.fromEntries(syms.map((s) => [s, o.draws[s] || []])) : o[k])]));
+    const id = S([keys, syms]), last = undos[undos.length - 1], now = Date.now();
+    if (last && last.id === id && now - last.at < 700) { last.after = take(cfg); last.at = now; }
+    else { undos.push({ id, at: now, before: take(base), after: take(cfg) }); if (undos.length > 50) undos.shift(); }
+    redos.length = 0;
+    if (toastAct === undo) hideToast(); // el «Deshacer» a la vista era de otro paso
+  }
+  function undo(redo) {
+    if (tool || editing) { arm(null); return; } // a medio dibujar: se suelta la herramienta
+    const e = (redo === true ? redos : undos).pop();
+    if (!e) { toast(tr(redo === true ? 'No hay nada que rehacer.' : 'No hay nada que deshacer.')); return; }
+    const [de, a] = redo === true ? [e.before, e.after] : [e.after, e.before];
+    for (const k of Object.keys(a)) {
+      if (k !== 'draws') { cfg[k] = clone(a[k]); continue; }
+      for (const s of Object.keys(a.draws)) { // si entretanto otra ventana cambió ese símbolo, lo suyo se queda
+        const now = drawsOf(s);
+        setDraws(s, sameDraws(now, de.draws[s]) ? clone(a.draws[s]) : mergeDraws(de.draws[s], now, clone(a.draws[s])));
+      }
+    }
+    e.at = 0; (redo === true ? undos : redos).push(e);
+    sel = hov = cfgFor = grab = press = null;
+    undoing = true; try { save(); } finally { undoing = false; }
+    applyCfg();
+    const far = a.draws && !a.draws[cfg.symbol] && Object.keys(a.draws)[0];
+    if (far) toast(tr(redo === true ? 'Rehecho en {sym}.' : 'Deshecho en {sym}.', { sym: label(far) })); else hideToast();
+  }
 
   // ---------- Estado ----------
   const D = { ms: [], t: [], o: [], h: [], l: [], c: [], v: [] }; // velas (ms = apertura en ms; t = tiempo de la gráfica)
@@ -684,7 +826,7 @@
     meta = rows.meta || null;
     if (meta && meta.name) cfg.names[symbol] = meta.name;
     const tab = cfg.tabs[cfg.tab]; // una carga pedida desde otra pestaña no llega hasta aquí: cambiar de pestaña la descarta
-    cfg.symbol = tab.s = symbol; cfg.interval = tab.iv = interval; save();
+    cfg.symbol = tab.s = symbol; cfg.interval = tab.iv = interval; save(true);
     noMore = !rows.full; aggTail = rows.tail || []; sealed = false; dataAt = Date.now();
     swapping = true;
     try { setRows(rows); precision = detectPrecision(rows); present(); } finally { swapping = false; }
@@ -1043,11 +1185,19 @@
   // ---------- Barra superior ----------
   const symIn = $('sym'), statusEl = $('status'), toastEl = $('toast');
   function setStatus(cls, text) { statusEl.className = cls; statusEl.textContent = text; }
-  let toastTimer = 0;
-  function toast(text) {
-    toastEl.textContent = text; toastEl.hidden = false;
+  let toastTimer = 0, toastAct = null; // toastAct: lo que hace el botón del aviso que se ve
+  function hideToast() { clearTimeout(toastTimer); toastEl.hidden = true; toastAct = null; }
+  // act y name: un botón (por defecto «Deshacer»). calm: no es una falla.
+  function toast(text, act, name, calm) {
+    toastEl.replaceChildren(mk('span', '', text));
+    toastEl.classList.toggle('calm', !!(act || calm)); toastAct = act || null;
+    if (act) {
+      const b = toastEl.appendChild(mk('button', '', name || tr('Deshacer'))); b.type = 'button';
+      b.addEventListener('click', () => { hideToast(); act(); });
+    }
+    toastEl.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { toastEl.hidden = true; }, 4000);
+    toastTimer = setTimeout(hideToast, act ? 7000 : 4000);
   }
   const short = (id) => { const s = rawOf(id); return s.endsWith('USDT') && s.length > 4 ? s.slice(0, -4) : s; };
 
@@ -1161,6 +1311,7 @@
   // Teclado: R (o Alt+R) reinicia la vista; cualquier otra letra empieza a buscar un símbolo,
   // como en TradingView. R seguida enseguida de otra letra es un símbolo que empieza por R.
   // Alt + T, H, C, X, M, F o P arma una herramienta de dibujo; Supr borra el dibujo seleccionado.
+  // Ctrl + Z deshace y Ctrl + Mayús + Z (o Ctrl + Y) rehace.
   // Alt + N abre una pestaña, Alt + W cierra la que se ve y Alt + 1…9 va a esa pestaña (9 = la última).
   let rAt = 0;
   addEventListener('keydown', (e) => {
@@ -1172,6 +1323,9 @@
     }
     const ae = document.activeElement, tag = ae && ae.tagName;
     const typing = tag === 'SELECT' || (tag === 'INPUT' && !/^(checkbox|color)$/.test(ae.type)); // una casilla no es escribir
+    if (!typing && (e.ctrlKey || e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key)) { // Ctrl+Z deshace; con Mayús, o Ctrl+Y, rehace. En un campo, lo del navegador
+      e.preventDefault(); undo(e.shiftKey || /y/i.test(e.key)); return;
+    }
     if (typing || e.ctrlKey || e.metaKey) return;
     if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); removeSel(); return; }
     if (e.altKey && /^[1-9]$/.test(e.key)) { e.preventDefault(); showTab(e.key === '9' ? cfg.tabs.length - 1 : e.key - 1); return; }
@@ -1431,7 +1585,7 @@
   }
   function commitLists() {
     for (const k of Object.keys(cfg.names)) if (!inList(k) && !cfg.tabs.some((t) => t.s === k)) delete cfg.names[k];
-    save(); syncBar();
+    save(); keep(); syncBar();
   }
 
   function act(name, text, title) { const b = mk('button', '', text); b.type = 'button'; b.dataset.act = name; b.title = title; return b; }
@@ -1499,7 +1653,7 @@
     if (!sec || !sec.isConnected || e.target.tagName === 'INPUT') return;
     const l = cfg.lists[+sec.dataset.i], it = e.target.closest('.it'), b = e.target;
     switch (b.dataset.act) {
-      case 'rm': l.items.splice(l.items.indexOf(it.dataset.s), 1); commitLists(); return;
+      case 'rm': l.items.splice(l.items.indexOf(it.dataset.s), 1); commitLists(); toast(tr('{sym} salió de la lista.', { sym: short(it.dataset.s) }), undo); return;
       case 'add': askSymbol(l); return;
       case 'ren': askName(l); return;
       case 'del':
@@ -1508,7 +1662,7 @@
           setTimeout(() => { b.classList.remove('sure'); b.textContent = '×'; }, 3000);
           return;
         }
-        cfg.lists.splice(cfg.lists.indexOf(l), 1); commitLists(); return;
+        cfg.lists.splice(cfg.lists.indexOf(l), 1); commitLists(); toast(tr('Sección «{name}» borrada.', { name: l.name }), undo); return;
     }
     if (it) pick(it.dataset.s, e.ctrlKey || e.metaKey);
     else if (e.target.closest('.hd')) { l.open = !l.open; commitLists(); }
@@ -1655,7 +1809,7 @@
   function enter() { // pone en pantalla la pestaña cfg.tab
     const t = cfg.tabs[cfg.tab], snap = snaps.get(t);
     snaps.delete(t);
-    cfg.symbol = t.s; cfg.interval = t.iv; save();
+    cfg.symbol = t.s; cfg.interval = t.iv; save(true);
     loadSeq++; closeWs(); hoverTime = null; // lo que venía en camino era de otra pestaña
     swapping = true;
     try {
@@ -1698,10 +1852,15 @@
   }
   function closeTab(i) { // al cerrar la que se ve queda la de su derecha (o la última)
     if (cfg.tabs.length < 2 || !cfg.tabs[i]) return;
-    const shown = i === cfg.tab;
+    const shown = i === cfg.tab, t = cfg.tabs[i];
+    if (shown) stash(); // por si se deshace: vuelve como estaba
     cfg.tabs.splice(i, 1);
     if (i < cfg.tab || cfg.tab === cfg.tabs.length) cfg.tab--;
     if (shown) enter(); else { save(); syncTabs(); }
+    toast(tr('Pestaña de {sym} cerrada.', { sym: short(t.s) }), () => {
+      if (cfg.tabs.length >= MAX_TABS) { toast(tr('Ya hay {n} pestañas abiertas: cierra alguna.', { n: MAX_TABS })); return; }
+      stash(); cfg.tab = Math.min(i, cfg.tabs.length); cfg.tabs.splice(cfg.tab, 0, t); enter();
+    });
   }
   $('tabAdd').addEventListener('click', () => openTab(DEFAULTS.symbol));
   tabList.addEventListener('click', (e) => {
@@ -2207,13 +2366,14 @@
     syncTools();
   }
   function select(d) { if (sel !== d) { sel = d; syncTools(); } }
-  function addDraw(d) { (cfg.draws[cfg.symbol] = drawsOf(cfg.symbol)).push(sel = d); save(); } // el dibujo queda en la gráfica, seleccionado
+  function addDraw(d) { (cfg.draws[cfg.symbol] = drawsOf(cfg.symbol)).push(sel = d); save(); keep(); } // el dibujo queda en la gráfica, seleccionado
   function removeSel() {
     const list = drawsOf(cfg.symbol), j = list.indexOf(sel);
     if (j < 0) return;
     list.splice(j, 1);
     if (!list.length) delete cfg.draws[cfg.symbol];
     sel = hov = null; save(); syncTools();
+    toast(tr('Dibujo borrado.'), undo);
   }
   function commitDraft() {
     const d = draft;
@@ -2423,7 +2583,8 @@
   $('resetBtn').addEventListener('click', () => {
     const keep = { symbol: cfg.symbol, interval: cfg.interval, tabs: cfg.tabs, tab: cfg.tab, lists: cfg.lists, side: cfg.side, names: cfg.names, draws: cfg.draws, ivs: cfg.ivs, v: cfg.v };
     cfg = Object.assign(clone(DEFAULTS), keep);
-    save(); applyCfg();
+    save(false, true); applyCfg();
+    toast(tr('Ajustes de fábrica.'), undo);
   });
 
   // ---------- Atrás, en el teléfono ----------
@@ -2485,9 +2646,10 @@
   window.velas = {
     chart, series: { candle: candleS, sqz: sqzS, adx: adxS }, get data() { return D; }, get cfg() { return cfg; }, get ind() { return I; },
     draw: { geom, get tool() { return tool; }, get sel() { return sel; }, get editing() { return editing; }, get list() { return drawsOf(cfg.symbol); } },
-    tabs: { show: showTab, open: openTab, close: closeTab, has: (i) => snaps.has(cfg.tabs[i]) }, future: futAt,
+    tabs: { show: showTab, open: openTab, close: closeTab, has: (i) => snaps.has(cfg.tabs[i]) }, future: futAt, undo,
   };
   syncBar();
   applyCfg();
   load(cfg.symbol, cfg.interval);
+  if (news) toast(tr(news));
 })();
