@@ -4,6 +4,26 @@ Generated from `cambios.json` by `deploy/paginas.mjs`. Also on the web: [English
 
 ## 2026-12-28
 
+- Sharing: a link to the chart you are viewing, and an image with your drawings. A backup of your watchlist, drawings and settings to move them to another device, and a button to delete it all.
+- Compartir: enlace a la gráfica que ves e imagen con tus dibujos. Copia de tu lista, dibujos y ajustes para llevarlos a otro aparato, y un botón para borrarlo todo.
+
+## 2026-12-28
+
+- RSI and MACD in the lower pane, volume with its average, candle countdown for crypto, color-blind colors, hollow candles and a button to jump back to the latest candle.
+- RSI y MACD en el panel de abajo, volumen con su promedio, cuenta regresiva de la vela en cripto, colores para daltonismo, velas huecas y un botón para volver a la última vela.
+
+## 2026-12-28
+
+- Undo with Ctrl+Z or from the notice when you delete something. Two open windows no longer erase each other's drawings, and a long or short position doesn't count until price reaches the entry.
+- Deshacer con Ctrl+Z o desde el aviso al borrar. Dos ventanas abiertas ya no se borran los dibujos entre sí, y la posición larga o corta no cuenta hasta que el precio toca la entrada.
+
+## 2026-12-28
+
+- Correct times on both sides of a daylight saving change, and prices that keep coming when the network blocks the live connection or a server stops answering.
+- Horas correctas a los dos lados del cambio de horario, y precios que siguen llegando cuando la red bloquea la conexión en vivo o un servidor no contesta.
+
+## 2026-12-28
+
 - An eye next to the Squeeze and ADX legend hides that pane: the price chart takes the full height, and another tap brings it back.
 - Un ojo junto a la leyenda de Squeeze y ADX oculta ese panel: el precio ocupa todo el alto, y otro toque lo devuelve.
 

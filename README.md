@@ -76,7 +76,7 @@ en dos columnas. Instalada, abre también sin red (la app; las velas necesitan c
     riesgo/beneficio, la cantidad para perder en el stop justo el % del capital elegido (y el
     apalancamiento si la posición supera el capital) y qué pasó con las velas siguientes a la
     entrada: objetivo alcanzado, stop tocado, los dos en la misma vela (no se sabe cuál fue primero),
-    o cómo va si sigue abierta. Precios exactos, capital y riesgo, en sus opciones (⚙); el capital
+    o cómo va si sigue abierta. Si el precio no ha tocado la entrada, dice que no ha entrado. Precios exactos, capital y riesgo, en sus opciones (⚙); el capital
     y el riesgo quedan para las siguientes.
   - Fib y PHY: como en TradingView, el nivel 0 queda en el segundo punto y el 1 en el primero. Fib
     es el retroceso (0.236, 0.382, 0.618, 0.786) y PHY las extensiones (1.272 y 1.618): para
@@ -97,20 +97,33 @@ en dos columnas. Instalada, abre también sin red (la app; las velas necesitan c
   - Se guardan por símbolo y por aparato.
 - Temporalidades: 1m a 1S.
 - **Indicadores**: longitudes, tipo y color de las medias, parámetros del Squeeze y del ADX.
+- **Panel de abajo**: Squeeze Momentum y ADX (de fábrica), RSI o MACD; se elige en Indicadores.
+- **Compartir** (arriba a la derecha): un enlace a la gráfica que se ve (`…/app/#s=ETHUSDT&iv=1h`; quien lo
+  abre conserva sus pestañas) o una imagen con los dibujos y las leyendas, donde las posiciones van sin
+  cantidad ni montos. En el teléfono salen por el menú del sistema; en el computador se copian o se guardan.
+- **Deshacer**: Ctrl+Z (Cmd+Z) y, para rehacer, Ctrl+Mayús+Z o Ctrl+Y: dibujos, lista e indicadores, hasta 50
+  pasos mientras la ventana siga abierta. Lo que borra ofrece además «Deshacer» en el aviso.
+- **Tus datos** (Indicadores): guardar una copia de todo en un archivo, traerla en otro aparato y borrar
+  lista, dibujos y ajustes. «Restablecer» solo devuelve los ajustes de los indicadores y la gráfica.
+- Bajo el precio, en cripto, cuánto falta para que cierre la vela. En la leyenda, el volumen y cuántas
+  veces es el promedio de las 20 velas anteriores. Las dos cosas se apagan en Indicadores → Gráfica, donde
+  también están los colores para daltonismo (azul y naranja) y las velas huecas.
+- Al ir atrás en la historia sale **»**, que vuelve a la última vela con el mismo zoom (o la tecla Fin).
 - Arrastrar a la izquierda trae más historia (techo: 5000 velas en memoria).
 - A la derecha de la última vela el eje y el cursor también dan la fecha: la que tendrá cada vela.
   En cripto es exacta (una vela tras otra). En la bolsa se repite el horario de la última semana,
   así se saltan noches y fines de semana; los festivos que vienen no se conocen, de modo que tras
   uno las fechas se corren un día hasta que llegan las velas reales. Un dibujo puesto en el futuro
   guarda esa misma hora.
-- Squeeze y ADX van sobrepuestos en el panel de abajo: el eje derecho es del ADX y el histograma
+- Squeeze y ADX van sobrepuestos en su panel: el eje derecho es del ADX y el histograma
   usa una escala propia sin eje (su valor sale en la leyenda). El ojo junto a su leyenda oculta el
   panel y el precio ocupa todo el alto; el mismo ojo, que queda abajo a la izquierda, lo devuelve.
 - El separador entre paneles y las escalas se arrastran. **R** (o el botón ↺) reinicia la vista:
   escalas en automático, zoom por defecto, últimas velas y alto de paneles. Cambiar de par o de
   temporalidad reinicia escalas y zoom solo.
 - Para un par que empieza por R, escribe seguido (`rune`) o haz clic en el campo.
-- Los ajustes se guardan en el navegador.
+- Los ajustes se guardan en el navegador (`velas.cfg.v1`). Con varias ventanas abiertas, los cambios de una
+  llegan a las otras. Una vez al día queda una copia (`velas.cfg.ayer`) por si lo guardado no se pudiera leer.
 - Idioma: español si el navegador está en español; si no, inglés. `?lang=en` o `?lang=es` en la
   dirección lo fija (y queda guardado, `velas.lang`), igual que Español / English en Indicadores →
   Acerca de. Solo la app: la landing, `instalar.html` y `privacidad.html` siguen en español.
@@ -141,7 +154,7 @@ en dos columnas. Instalada, abre también sin red (la app; las velas necesitan c
   contra el paquete `technicalindicators`, sobre 1000 velas reales guardadas en `fixture.json`.
 - `test/ui/`: la interfaz, manejando un Chromium sin ventana (necesita `/usr/bin/chromium` y red;
   no se publican). `node test/ui/escritorio.mjs` (mouse y teclado), `telefono.mjs` (táctil, 360x800
-  y 412x915, vertical y apaisado), `temporalidades.mjs` (mes, año y las escritas a mano, armadas sumando velas), `buscador.mjs` (la lista de sugerencias, con mouse y con el dedo; el buscador de la bolsa va simulado, salvo contra el sitio publicado), `posicion.mjs` (posición larga y corta con el dedo), `idioma.mjs` (la app en inglés sin restos en español, en español como siempre, y el cambio de idioma; las demás lanzan el navegador en español) e `instalable.mjs` (manifiesto, íconos, service worker y abrir sin
+  y 412x915, vertical y apaisado), `temporalidades.mjs` (mes, año y las escritas a mano, armadas sumando velas), `buscador.mjs` (la lista de sugerencias, con mouse y con el dedo; el buscador de la bolsa va simulado, salvo contra el sitio publicado), `posicion.mjs` (posición larga y corta con el dedo), `datos.mjs` (horario de verano, servidores que no contestan, cierres y cripto sin stream), `guardado.mjs` (dos ventanas a la vez, deshacer, memoria llena), `grafica.mjs` (RSI, MACD, volumen, cuenta regresiva, colores, posición sin entrar, apaisado), `compartir.mjs` (enlace, imagen, copia y borrado; estas cuatro corren contra un Binance de mentira, `falso.mjs`, sin red), `idioma.mjs` (la app en inglés sin restos en español, en español como siempre, y el cambio de idioma; las demás lanzan el navegador en español) e `instalable.mjs` (manifiesto, íconos, service worker y abrir sin
   red; sirve la carpeta en localhost:8765) e `instalar.mjs` (la página de instalación). Con `VELAS_URL=https://velas.micapi.com/app/` prueban el
   sitio publicado. `landing.mjs` prueba la landing (con `VELAS_LANDING_URL=https://velas.micapi.com/`,
   la publicada). `ver.mjs` deja capturas del teléfono en `~/.cache/velas-ui/shots/`.
@@ -221,6 +234,13 @@ botón de tienda, `./deploy/tiendas.sh` pone en `TIENDAS` de `landing/landing.js
   `dist/tienda-windows/paquete/`, junto a la ficha (`ficha.txt`) y las capturas. Solo hace falta
   otro si cambia el nombre, el ícono o la dirección que abre.
 
+## Cripto: por dónde llega
+
+- Velas de Binance por consulta y, en vivo, por WebSocket. Si el WebSocket no abre (redes de oficina,
+  antivirus) o calla, se pregunta cada 10 s y el estado lo dice. Cada consulta lleva plazo (8 s): si un
+  servidor no contesta se prueba el otro.
+- En el teléfono, el WebSocket se suelta tras un minuto con la app fuera de la vista.
+
 ## Bolsa: qué se está viendo
 
 - Fuente: el endpoint de gráficas de Yahoo Finance (no oficial: puede cambiar o limitar sin aviso).
@@ -232,6 +252,8 @@ botón de tienda, `./deploy/tiendas.sh` pone en `TIENDAS` de `landing/landing.js
   que Yahoo entrega con retraso, y en acciones poco líquidas). Los futuros de CME, COMEX y NYMEX
   (`spx`, `gold`, `usoil`…) usan el horario de Globex: abiertos del domingo 18:00 al viernes 17:00 de
   Nueva York, con pausa diaria de 17 a 18 (los festivos no los conoce).
+- Si Yahoo falla, cada serie espera 2, 4, 8… hasta 30 s antes de volver a preguntar y entretanto se sirve lo
+  que hay; si limita (429) en sus dos servidores, se le deja de preguntar entre 30 s y 5 minutos.
 - Historia: 1m, 7 días; 5m y 15m, 60 días; 1h y 4h, 2 años; 1D, 20 años; 1S, 40 años. Sin pre ni
   post mercado. Las velas de 4h son 9:30–13:30 y 13:30–16:00 (hora de Nueva York), como en TradingView.
 - Alias: `spx`/`es`/`spx500usd` → S&P 500 en futuros (E-mini `ES=F`: abre el domingo 18:00 ET y corre

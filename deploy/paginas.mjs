@@ -148,7 +148,7 @@ escribir('landing/llms.txt', `# Velas
 
 - Current desktop version: ${version}. In development since ${desde}; latest change: ${ultimo} (see the changelog).
 - Data: crypto streams live from Binance (spot and perpetual futures); stocks, indices, commodities and forex come via Velas's own server from stock market data and may be a few minutes delayed.
-- Indicators: three moving averages (EMA or SMA), Squeeze Momentum (LazyBear), ADX (Wilder), volume, logarithmic scale.
+- Indicators: three moving averages (EMA or SMA), Squeeze Momentum (LazyBear), ADX (Wilder), RSI, MACD, volume, logarithmic scale.
 - Drawing tools: trend line, horizontal line, rectangle, text, ruler, Fibonacci retracement and extension, long and short position with risk/reward and position sizing.
 - Tabs (one chart per tab), a watchlist grouped in sections, timeframes from 1 minute to 1 year plus custom ones.
 - Privacy: no sign-up; the watchlist, drawings and settings are stored on the device and are not synced between devices.
