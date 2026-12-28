@@ -593,8 +593,10 @@
   // ni cuentan para la escala. El panel que vuelve es nuevo: hay que darle otra vez alto y márgenes.
   const OSC_S = { sqz: [sqzS, zeroS, adxS, diPS, diMS], rsi: [rsiS], macd: [macdH, macdL, macdS] }, IND_S = Object.values(OSC_S).flat();
   const OSC = { sqz: 'Squeeze y ADX', rsi: 'RSI', macd: 'MACD' };
+  let oscShown = cfg.osc;
   function syncPanel() {
     const on = cfg.panel;
+    if (oscShown !== cfg.osc) { oscShown = cfg.osc; if (panes.length > 1) chart.priceScale('right', 1).setAutoScale(true); } // una escala movida a mano era del otro indicador
     for (const s of IND_S) s.applyOptions({ visible: on && OSC_S[cfg.osc].includes(s) && (cfg.adx.di || (s !== diPS && s !== diMS)) });
     if (on === panes.length > 1) return;
     if (!on) stretch = panes.map((p) => p.getStretchFactor());
@@ -855,12 +857,15 @@
 
   // ---------- Datos: REST ----------
   // Todo pedido lleva plazo: con una red que se traga los paquetes, sin él se quedaba en «cargando»
-  // sin probar el otro servidor, y la bolsa dejaba de actualizarse diciendo «en vivo». El plazo cubre
-  // también el cuerpo: una respuesta cortada a la mitad es una falla de ese servidor.
+  // sin probar el otro servidor, y la bolsa dejaba de actualizarse diciendo «en vivo». ms es para que
+  // empiece a contestar; el cuerpo tiene 30 s más, que en una red muy lenta 1000 velas tardan. Si se
+  // corta a la mitad es una falla de ese servidor.
   async function ask4(url, ms) { // → { status, ok, body } (body = el JSON, si contestó bien)
-    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms);
+    const ctl = new AbortController();
+    let timer = setTimeout(() => ctl.abort(), ms);
     try {
       const r = await fetch(url, { signal: ctl.signal });
+      clearTimeout(timer); timer = setTimeout(() => ctl.abort(), 30000);
       return { status: r.status, ok: r.ok, body: r.ok ? await r.json() : null };
     } finally { clearTimeout(timer); }
   }
@@ -1171,6 +1176,13 @@
     const last = rows.length - 1;
     const body = from + rows.length === n && rows.every((r, k) => k === last || same(r, from + k)); // todo igual salvo, quizá, la última
     if (body && same(rows[last], n - 1)) return true;
+    sealed = false; // lo que cambia aquí es de paso hasta que el stream dé el cierre
+    // La consulta va atrás del stream, que ya abrió la vela siguiente: se corrige lo que trae y esa se queda.
+    if (marketOf(cfg.symbol).ws && last >= 0 && rows[last][0] < D.ms[n - 1] && rows.every((r, k) => D.ms[from + k] === r[0])) {
+      rows.forEach((r, k) => { const i = from + k; D.o[i] = +r[1]; D.h[i] = +r[2]; D.l[i] = +r[3]; D.c[i] = +r[4]; D.v[i] = +r[5]; });
+      schedule(true);
+      return true;
+    }
     if (body) {
       const r = rows[last];
       D.o[n - 1] = +r[1]; D.h[n - 1] = +r[2]; D.l[n - 1] = +r[3]; D.c[n - 1] = +r[4]; D.v[n - 1] = +r[5];
@@ -1196,13 +1208,13 @@
   async function resync() {
     if (!D.ms.length) return;
     if (syncing.gen === gen) { syncing.again = true; return; }
-    const s = syncing = { gen, again: false };
+    const s = syncing = { gen, again: false }, q = loadSeq;
     let ok = false;
     try {
       const start = tailStart();
       const rows = await fetchBars(cfg.symbol, cfg.interval, `&startTime=${start}`);
       if (s.gen !== gen) return;
-      ok = !rows.length || applyTail(rows, start) || await load(cfg.symbol, cfg.interval) !== null;
+      ok = !rows.length || applyTail(rows, start) || q !== loadSeq || await load(cfg.symbol, cfg.interval) !== null; // q: entretanto se eligió otra cosa, que manda
     } catch { /* se reintenta abajo */ }
     if (s.gen !== gen) return; // otra gráfica: la suya va aparte
     if (ok) { dataAt = restAt = Date.now(); if (marketOf(cfg.symbol).ws) wsStatus(); }
@@ -1222,14 +1234,14 @@
     if (lag >= 3) setStatus('wait', tr('dato de hace {n} min', { n: lag })); else setStatus('live', tr('en vivo'));
   }
   async function poll() {
-    const my = gen, n = D.ms.length;
+    const my = gen, n = D.ms.length, q = loadSeq;
     if (document.hidden || !n) return; // se reanuda al volver a la pestaña
     try {
       const start = tailStart();
       const rows = await fetchBars(cfg.symbol, cfg.interval, `&startTime=${start}`, 15000);
       if (my !== gen) return;
       if (rows.meta) meta = rows.meta;
-      if (rows.length && !applyTail(rows, start)) { load(cfg.symbol, cfg.interval); return; }
+      if (rows.length && !applyTail(rows, start)) { if (q === loadSeq) load(cfg.symbol, cfg.interval); else armPoll(5000); return; }
       if (tplC.slots && D.ms.length && futAt(0) + tplC.step <= Date.now()) { tplC = {}; setFuture(); } // la que venía no llegó: el futuro se corre
       pollFails = 0; pollStatus();
     } catch {
@@ -1262,6 +1274,7 @@
   }
   function connect() {
     closeWs();
+    if (napping) return; // en el teléfono, fuera de la vista: se abre al volver
     const hosts = marketOf(cfg.symbol).ws, raw = rawOf(cfg.symbol);
     if (!hosts) { pollFails = 0; pollStatus(); armPoll(meta && meta.open ? 5000 : 60000); return; }
     const base = planOf(cfg.symbol, cfg.interval).base;
@@ -1344,11 +1357,12 @@
   let napTimer = 0, napping = false;
   document.addEventListener('visibilitychange', () => {
     clearTimeout(napTimer);
-    if (!D.ms.length || !marketOf(cfg.symbol).ws) return;
-    if (document.hidden) { if (touchUi.matches) napTimer = setTimeout(() => { napping = true; closeWs(); }, 60000); return; }
-    if (Date.now() - dataAt > 5000) resync();
-    if (napping) { wasDown = true; wsRetry = 0; connect(); }
+    if (document.hidden) { if (touchUi.matches) napTimer = setTimeout(() => { napping = true; if (marketOf(cfg.symbol).ws) closeWs(); }, 60000); return; }
+    const slept = napping;
     napping = false;
+    if (!D.ms.length || !marketOf(cfg.symbol).ws) return;
+    if (Date.now() - dataAt > 5000) resync();
+    if (slept) { wasDown = true; wsRetry = 0; connect(); }
   });
   addEventListener('online', () => { if (D.ms.length) { wasDown = true; wsRetry = 0; connect(); } });
 
@@ -1975,7 +1989,7 @@
     const t = cfg.tabs[cfg.tab];
     if (!D.ms.length) { snaps.delete(t); return; }
     snaps.set(t, {
-      D: { ...D }, meta, precision, noMore, aggTail, range: chart.timeScale().getVisibleLogicalRange(),
+      D: { ...D }, meta, precision, noMore, aggTail, osc: cfg.osc, range: chart.timeScale().getVisibleLogicalRange(),
       // de cada panel, la escala de precio si se movió a mano (null = automática)
       scales: panes.map((_, i) => { const ps = chart.priceScale('right', i); return ps.options().autoScale ? null : ps.getVisibleRange(); }),
     });
@@ -1999,7 +2013,7 @@
         const ps = chart.priceScale('right', i), r = snap.scales[i];
         // En logarítmica la librería entrega el rango en precios pero lo espera ya convertido, con una
         // fórmula que no expone: ahí la escala vuelve en automático.
-        if (r && !(cfg.log && !i)) ps.setVisibleRange(r); else ps.setAutoScale(true);
+        if (r && (i ? snap.osc === cfg.osc : !cfg.log)) ps.setVisibleRange(r); else ps.setAutoScale(true);
       });
     } else { // primera vez en esta sesión: gráfica vacía con su nombre mientras llegan las velas
       for (const s of SERIES) s.setData([]);
@@ -2184,32 +2198,40 @@
   }
   // Qué pasó con la posición hasta su final (o hasta ahora). Primero, en qué vela entró (in): aquella
   // donde se puso, si el precio pasó por la entrada, o la primera que la toque después; mientras tanto
-  // no hay posición. Luego, la primera vela que toca el objetivo o el stop la cierra. Si una misma vela
-  // toca los dos, no se sabe cuál fue primero.
+  // no hay posición. Luego, la primera vela que toca el objetivo o el stop la cierra. Lo que las velas
+  // no alcanzan a decir no se afirma: null, y la posición se ve sin ese renglón.
   function posOutcome(d) {
     const n = D.ms.length, long = d.k === 'long', e = d.p1, i1 = logicalOf(d.t1), i2 = logicalOf(d.t2);
-    if (i1 > n - 1) return null; // empieza en el futuro
-    const end = Math.min(i2, n - 1);
-    let j = i1; // de una vela anterior a la historia cargada no se sabe: se da por entrada
-    if (i1 >= 0 && !(D.l[i1] <= e && D.h[i1] >= e)) {
-      for (j = i1 + 1; j <= end; j++) if ((D.l[j] <= e && D.h[j] >= e) || (D.c[j - 1] - e) * (D.o[j] - e) < 0) break; // la toca, o la salta con un hueco
-      if (j > end) return { k: 'none', i: end, late: i2 <= n - 1 };
-    }
-    for (let i = Math.max(0, j === i1 ? j + 1 : j); i <= end; i++) {
-      let tp = long ? D.h[i] >= d.p2 : D.l[i] <= d.p2, sl = long ? D.l[i] <= d.sl : D.h[i] >= d.sl;
-      // La vela en que entra: lo que queda del lado de donde venía el precio pudo tocarse antes de
-      // entrar, así que solo cuenta si la vela cerró más allá. Si abrió saltándose la entrada, toda
-      // ella vino después.
-      if (i === j && j > i1 && !((D.c[i - 1] - e) * (D.o[i] - e) < 0)) {
-        const from = Math.sign(D.o[i] - e) || Math.sign(D.c[i - 1] - e);
-        if (Math.sign(d.p2 - e) === from) tp = tp && (long ? D.c[i] >= d.p2 : D.c[i] <= d.p2);
-        if (Math.sign(d.sl - e) === from) sl = sl && (long ? D.c[i] <= d.sl : D.c[i] >= d.sl);
+    if (i1 > n - 1 || i1 < 0) return null; // empieza en el futuro, o antes de la historia cargada
+    const end = Math.min(i2, n - 1), touches = (i) => D.l[i] <= e && D.h[i] >= e, jumps = (i) => (D.c[i - 1] - e) * (D.o[i] - e) <= 0; // jumps: abrió al otro lado de la entrada, o en ella
+    const follow = (j) => { // desde que entró en la vela j
+      for (let i = j === i1 ? j + 1 : j; i <= end; i++) {
+        let tp = long ? D.h[i] >= d.p2 : D.l[i] <= d.p2, sl = long ? D.l[i] <= d.sl : D.h[i] >= d.sl;
+        if (tp && sl) return { k: 'both', i, p: d.sl, in: j }; // no se sabe cuál fue primero
+        // La vela en que entra: lo que queda del lado de donde venía el precio pudo tocarse antes de
+        // entrar, así que solo cuenta si la vela cerró más allá. Si abrió saltándose la entrada, toda
+        // ella vino después.
+        if (i === j && !jumps(i)) {
+          const from = Math.sign(D.o[i] - e);
+          if (Math.sign(d.p2 - e) === from) tp = tp && (long ? D.c[i] >= d.p2 : D.c[i] <= d.p2);
+          if (Math.sign(d.sl - e) === from) sl = sl && (long ? D.c[i] <= d.sl : D.c[i] >= d.sl);
+        }
+        if (tp) return { k: 'tp', i, p: d.p2, in: j };
+        if (sl) return { k: 'sl', i, p: d.sl, in: j };
       }
-      if (tp && sl) return { k: 'both', i, p: d.sl, in: j };
-      if (tp) return { k: 'tp', i, p: d.p2, in: j };
-      if (sl) return { k: 'sl', i, p: d.sl, in: j };
-    }
-    return { k: i2 > n - 1 ? 'open' : 'end', i: end, p: D.c[end], in: j };
+      return { k: i2 > n - 1 ? 'open' : 'end', i: end, p: D.c[end], in: j };
+    };
+    const later = () => { // si no entró en la vela donde se puso
+      for (let j = i1 + 1; j <= end; j++) if (touches(j) || jumps(j)) return follow(j);
+      return { k: 'none', i: end, late: i2 <= n - 1 };
+    };
+    if (!touches(i1)) return later();
+    const now = follow(i1);
+    if (D.ms[i1] >= d.t1 * 1000) return now;
+    // Vista en una temporalidad más larga, esa vela empezó antes de poner la posición y pudo pasar por
+    // la entrada antes: solo se dice lo que resulta igual haya entrado ahí o después.
+    const alt = later();
+    return alt.k === now.k && alt.i === now.i ? now : null;
   }
   function posGeom(d, g, h) {
     const ys = candleS.priceToCoordinate(d.sl);

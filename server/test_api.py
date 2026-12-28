@@ -196,6 +196,28 @@ class Cache(unittest.TestCase):
         self.assertEqual(len(self.store.get('AAPL', '1m').t), 12)
         self.assertTrue(len(self.store.get('AAPL', '1d').t))
 
+    def test_un_no_existe_en_un_intervalo_no_esconde_los_que_ya_dieron(self):
+        self.store.get('AAPL', '1d')
+        self.y.fail = api.NotFound('AAPL')
+        with self.assertRaises(api.NotFound):
+            self.store.get('AAPL', '1m')
+        self.y.fail = None
+        self.assertTrue(len(self.store.get('AAPL', '1d').t))
+
+    def test_la_espera_cuenta_desde_que_yahoo_fallo(self):
+        real = self.y.__call__
+
+        def tarda(*a, **k):                          # 24 s para no contestar
+            self.y.now += 24
+            return real(*a, **k)
+
+        self.store.fetch = tarda
+        self.y.fail = api.Upstream('timeout')
+        for _ in range(2):                           # el segundo pedido no vuelve a esperar
+            with self.assertRaises(api.Upstream):
+                self.store.get('AAPL', '1m')
+        self.assertEqual(len(self.y.calls), 1)
+
     def test_con_yahoo_caido_no_se_insiste_en_cada_pedido(self):
         self.store.get('AAPL', '1m')
         self.y.now += api.FULL_TTL + 60              # la historia ya venció: toca pedirla entera
@@ -235,6 +257,19 @@ class Cache(unittest.TestCase):
                 self.assertEqual(len(hechas) - n, 2)
                 self.assertEqual(api._pause[0] - reloj[0], esperado)
                 reloj[0] += esperado
+            import threading                         # los que ya hacían fila tampoco salen
+            n = len(hechas)
+            for _ in range(4):
+                api._gate.acquire()
+            hilos = [threading.Thread(target=lambda: self.assertRaises(api.Upstream, api.yahoo, '/x', lambda j: j)) for _ in range(12)]
+            for h in hilos:
+                h.start()
+            for _ in range(4):
+                api._gate.release()
+            for h in hilos:
+                h.join()
+            self.assertLessEqual(len(hechas) - n, 8)  # a lo sumo los cuatro que caben a la vez, a dos servidores
+            reloj[0] += 600
             codigo[0] = 500                          # otra falla no pausa
             for _ in range(2):
                 n = len(hechas)

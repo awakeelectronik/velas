@@ -125,6 +125,8 @@ def yahoo(path, pick):
     if time.time() < _pause[0]:
         raise Upstream('en pausa por límite')
     with _gate:
+        if time.time() < _pause[0]:  # empezó mientras se hacía fila
+            raise Upstream('en pausa por límite')
         with _pace:
             wait = _last_call[0] + 0.2 - time.time()
             if wait > 0:
@@ -394,16 +396,18 @@ class Store:
                 self.downs.pop(key, None)
             except NotFound as e:
                 if s.full_at:  # ya dio velas: un «no existe» de paso no borra lo bueno
-                    self._down(key, 0, now + IDLE_TTL)
+                    self._down(key, 0, self.clock() + IDLE_TTL)
                     return s
                 self._drop(key, s)
                 with self.lock:
                     if len(self.misses) > 2000:
                         self.misses.clear()
-                    self.misses[key if isinstance(e, Empty) else symbol] = now + MISS_TTL
+                    # con velas suyas de otro intervalo, el símbolo existe: lo que falta es este
+                    known = isinstance(e, Empty) or any(k[0] == symbol and x.full_at for k, x in self.series.items())
+                    self.misses[key if known else symbol] = now + MISS_TTL
                 raise
             except Upstream:
-                self._down(key, fails + 1, now + min(RETRY_MAX, 2 ** min(fails + 1, 9)))
+                self._down(key, fails + 1, self.clock() + min(RETRY_MAX, 2 ** min(fails + 1, 9)))  # desde ahora: la consulta pudo tardar
                 if not s.full_at:  # nada que servir
                     self._drop(key, s)
                     raise

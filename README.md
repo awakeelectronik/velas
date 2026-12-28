@@ -76,7 +76,8 @@ en dos columnas. Instalada, abre también sin red (la app; las velas necesitan c
     riesgo/beneficio, la cantidad para perder en el stop justo el % del capital elegido (y el
     apalancamiento si la posición supera el capital) y qué pasó con las velas siguientes a la
     entrada: objetivo alcanzado, stop tocado, los dos en la misma vela (no se sabe cuál fue primero),
-    o cómo va si sigue abierta. Si el precio no ha tocado la entrada, dice que no ha entrado. Precios exactos, capital y riesgo, en sus opciones (⚙); el capital
+    o cómo va si sigue abierta. Si el precio no ha tocado la entrada, dice que no ha entrado; y si las
+    velas a la vista no alcanzan a saberlo (empieza antes de la historia cargada), no dice nada. Precios exactos, capital y riesgo, en sus opciones (⚙); el capital
     y el riesgo quedan para las siguientes.
   - Fib y PHY: como en TradingView, el nivel 0 queda en el segundo punto y el 1 en el primero. Fib
     es el retroceso (0.236, 0.382, 0.618, 0.786) y PHY las extensiones (1.272 y 1.618): para
@@ -237,8 +238,8 @@ botón de tienda, `./deploy/tiendas.sh` pone en `TIENDAS` de `landing/landing.js
 ## Cripto: por dónde llega
 
 - Velas de Binance por consulta y, en vivo, por WebSocket. Si el WebSocket no abre (redes de oficina,
-  antivirus) o calla, se pregunta cada 10 s y el estado lo dice. Cada consulta lleva plazo (8 s): si un
-  servidor no contesta se prueba el otro.
+  antivirus) o calla, se pregunta cada 10 s y el estado lo dice. Si un servidor no
+  empieza a contestar en 8 s se prueba el otro.
 - En el teléfono, el WebSocket se suelta tras un minuto con la app fuera de la vista.
 
 ## Bolsa: qué se está viendo

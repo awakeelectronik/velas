@@ -32,6 +32,12 @@ async function panel() {
     const m = Ind.macd(c2, { fast: 12, slow: 26, sig: 9 }), L = (await leg(b, 1)).split(' | ');
     ok('MACD: línea, señal e histograma', L[0] === 'MACD 12/26/9' && [m.line, m.signal, m.hist].every((a, k) => near(+L[k + 1].replace(/,/g, ''), a[n], 0.51)), J([L, m.line[n], m.signal[n], m.hist[n]]));
     await b.shot('gr-macd');
+    // Una escala movida a mano es de lo que se veía: al cambiar de indicador vuelve en automático.
+    const escala = () => b.eval(`(() => { const r = velas.chart.priceScale('right', 1).getVisibleRange(); return [r.from, r.to, velas.chart.priceScale('right', 1).options().autoScale]; })()`);
+    await b.eval(`velas.chart.priceScale('right', 1).setVisibleRange({ from: 5000, to: 6000 })`); await b.sleep(100); const e1 = await escala(); await poner(b, 'osc', 'sqz'); const e2 = await escala();
+    ok('   una escala movida a mano no se queda al cambiar de indicador', e1[0] >= 4000 && e2[2] && e2[1] < 200, J([e1, e2]));
+    await b.eval(`velas.chart.priceScale('right', 1).setVisibleRange({ from: 20, to: 30 })`); await b.eval(`velas.tabs.open('ETHUSDT')`); await b.sleep(400); await poner(b, 'osc', 'macd'); await b.eval(`velas.tabs.show(0)`); await b.sleep(400); const e3 = await escala();
+    ok('   ni al volver de otra pestaña donde se cambió', e3[2], J(e3)); await b.eval(`velas.tabs.close(1)`); await b.sleep(100);
     await b.click('#indBtn'); await b.sleep(150);
     ok('   el ojo lo oculta y lo devuelve', await b.eval(`velas.chart.panes().length === 1 && indBtn.title === 'Mostrar MACD'`) && (await b.click('#indBtn'), await b.sleep(150), await b.eval(`velas.chart.panes().length === 2 && velas.series.macd.options().visible`)));
     await b.eval(`velas.tabs.open('ETHUSDT')`); await b.sleep(500); await b.eval(`velas.tabs.show(0)`); await b.sleep(400);
@@ -98,13 +104,13 @@ async function cuenta() { // 28 de diciembre de 2026, 15:30:40 UTC
 async function posicion() { // las velas se escriben a mano sobre lo cargado, para cada caso
   const b = await open(9622, uno('BTCUSDT', '4h', { draws: { BTCUSDT: [] } }), {});
   // V = velas [o, h, l, c] desde la vela en que se pone la posición; larga con entrada 100, objetivo 110, stop 95 (o corta: 100, 90, 105)
-  const caso = (V, k = 'long', fin = 0) => b.eval(`(() => { const D = velas.data, n = D.ms.length, V = ${J(V)}, i0 = n - V.length - ${fin};
+  const caso = (V, k = 'long', fin = 0, mas = 0) => b.eval(`(() => { const D = velas.data, n = D.ms.length, V = ${J(V)}, i0 = n - V.length - ${fin};
     for (let i = 0; i < n; i++) { D.o[i] = D.h[i] = D.l[i] = D.c[i] = V[0][0]; }
     V.forEach((r, k) => { [D.o[i0 + k], D.h[i0 + k], D.l[i0 + k], D.c[i0 + k]] = r; }); for (let i = i0 + V.length; i < n; i++) D.o[i] = D.h[i] = D.l[i] = D.c[i] = V[V.length - 1][3];
-    const T = D.ms, L = ${k === 'long'}, d = { k: '${k}', t1: T[i0] / 1000, p1: 100, t2: ${fin ? `T[i0 + V.length - 1] / 1000` : `velas.future(5) / 1000`}, p2: L ? 110 : 90, sl: L ? 95 : 105, acct: 1000, risk: 1 };
+    const T = D.ms, L = ${k === 'long'}, d = { k: '${k}', t1: T[i0] / 1000 + ${mas}, p1: 100, t2: ${fin ? `T[i0 + V.length - 1] / 1000` : `velas.future(5) / 1000`}, p2: L ? 110 : 90, sl: L ? 95 : 105, acct: 1000, risk: 1 };
     velas.series.candle.setData(D.t.map((time, i) => ({ time, open: D.o[i], high: D.h[i], low: D.l[i], close: D.c[i] })));
     velas.chart.timeScale().setVisibleLogicalRange({ from: n - 60, to: n + 10 });
-    return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => { const g = velas.draw.geom(d); r(g ? g.boxes[2].lines[2] : 'sin geometría'); }))); })()`);
+    return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => { const g = velas.draw.geom(d); r(g ? g.boxes[2].lines[2] || null : 'sin geometría'); }))); })()`);
   try {
     const es = async (name, want, ...a) => { const got = await caso(...a); ok(name, String(got).startsWith(want), got); };
     await es('la entrada queda lejos y el precio nunca llega: sin entrar', 'Sin entrar todavía', [[105, 106, 104, 105], [105, 112, 104, 111], [111, 112, 104, 106]]);
@@ -116,6 +122,15 @@ async function posicion() { // las velas se escriben a mano sobre lo cargado, pa
     await es('   pero un máximo de antes de entrar no es el objetivo', 'Abierta', [[105, 106, 104, 105], [105, 112, 99, 101]]);
     await es('   salvo que cierre más allá', 'Objetivo alcanzado', [[105, 106, 104, 105], [105, 112, 99, 111]]);
     await es('un hueco que salta la entrada también entra', 'Abierta', [[105, 106, 104, 105], [98, 99, 97, 98]]);
+    await es('la vela en que entra toca objetivo y stop: no se sabe cuál fue primero', 'Objetivo y stop en la misma vela', [[105, 106, 104, 105], [105, 112, 94, 97]]);
+    await es('   viniendo de abajo, igual', 'Objetivo y stop en la misma vela', [[96, 97, 95.5, 96], [96, 111, 94, 109]]);
+    await es('un hueco que abre justo en la entrada: toda la vela cuenta', 'Objetivo alcanzado', [[105, 106, 104, 105], [100, 112, 99, 104]]);
+    await es('corta: la vela en que entra toca los dos', 'Objetivo y stop en la misma vela', [[95, 96, 94, 95], [95, 106, 88, 103]], 'short');
+    // Puesta a mitad de una vela (se dibujó en otra temporalidad): esa vela pudo pasar por la entrada antes.
+    const aMedias = (V, mas) => caso(V, 'long', 0, mas);
+    ok('puesta a mitad de una vela: lo que no se sabe no se dice', await aMedias([[99, 106, 98, 105], [105, 112, 104, 111]], 3600) === null, await aMedias([[99, 106, 98, 105], [105, 112, 104, 111]], 3600));
+    ok('   y lo que resulta igual de las dos maneras, sí', /^Objetivo alcanzado/.test(await aMedias([[99, 106, 98, 105], [105, 112, 99, 111]], 3600)), await aMedias([[99, 106, 98, 105], [105, 112, 99, 111]], 3600));
+    ok('empieza antes de la historia cargada: tampoco se afirma nada', await aMedias([[105, 106, 104, 105], [105, 112, 104, 111]], -86400 * 400) === null);
     await es('corta: sin entrar', 'Sin entrar todavía', [[95, 96, 94, 95], [95, 97, 89, 90]], 'short');
     await es('   entra subiendo y baja al objetivo', 'Objetivo alcanzado', [[95, 96, 94, 95], [95, 101, 94, 99], [99, 100, 89, 91]], 'short');
     ok('sin errores', !b.errors().length, J(b.errors()));

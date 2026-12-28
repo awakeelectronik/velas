@@ -40,6 +40,14 @@ async function plazos() { // el primer servidor de Binance se traga los pedidos
   } finally { await b.close(); }
 }
 
+async function redLenta() { // contesta enseguida, pero las velas tardan 9 s en bajar
+  const b = await open(9606, uno('BTCUSDT', '4h'), { cuerpo: 9000 });
+  try {
+    const t = await until(b, `typeof velas === 'object' && velas.data.ms.length > 900`, 16000);
+    ok('red muy lenta: carga, con un solo pedido', t > 8 && t < 13 && await b.eval(`red.pedidos.filter((u) => /klines/.test(u)).length`) === 1, `${t} s`);
+  } finally { await b.close(); }
+}
+
 async function bolsaMuda() { // la bolsa contesta, y luego se queda callada
   const b = await open(9602, uno('$AAPL', '1d'), {});
   try {
@@ -66,6 +74,18 @@ async function cierres() {
       red.tick(red.vela('BTCUSDT', '1m', t), true); red.tick(red.vela('BTCUSDT', '1m', t + 6e4, t + 9e4)); await new Promise((r) => setTimeout(r, 500));
       return { pedidos: red.pedidos.length, n: D.ms[D.ms.length - 1] - t }; })()`);
     ok('   y si el stream sí dio el cierre, no se pregunta nada', q.pedidos === 0 && q.n === 6e4, J(q));
+    // La consulta va atrás del stream: no trae la vela que él ya abrió, y esa se queda.
+    const at = await b.eval(`(async () => { const D = velas.data, t = D.ms[D.ms.length - 1], n = D.ms.length, f = window.fetch; let atras = 0;
+      window.fetch = (u, o) => (/klines/.test(u) ? (atras++, Promise.resolve(new Response(JSON.stringify([red.vela('BTCUSDT', '1m', t)])))) : f(u, o));
+      red.tick(red.vela('BTCUSDT', '1m', t + 6e4, t + 9e4)); await new Promise((r) => setTimeout(r, 400)); window.fetch = f;
+      return { atras, n: D.ms.length - n, ultima: D.ms[D.ms.length - 1] - t, cierre: D.c[D.c.length - 2] === +red.vela('BTCUSDT', '1m', t)[4] }; })()`);
+    ok('   si la consulta va atrás del stream, corrige la anterior y no borra la nueva', at.atras === 1 && at.n === 1 && at.ultima === 6e4 && at.cierre, J(at));
+    // Cierre definitivo de una vela, se cae, y la consulta trae la siguiente a medias: esa también se corrige.
+    const cae = await b.eval(`(async () => { const w = (ms) => new Promise((r) => setTimeout(r, ms)), D = velas.data, t = D.ms[D.ms.length - 1], v = (k, m = 6e4) => red.vela('BTCUSDT', '1m', t + k * 6e4, t + k * 6e4 + m), dn = Date.now;
+      red.tick(v(0), true); Date.now = () => t + 6e4 + 2e4; red.socks[red.socks.length - 1].readyState = 3; dispatchEvent(new Event('online')); await w(400);
+      const paso = D.c[D.c.length - 1]; Date.now = () => t + 2 * 6e4 + 5e3; red.tick(v(2, 5e3)); await w(400); const i = D.ms.indexOf(t + 6e4); Date.now = dn;
+      return { paso, queda: D.c[i], debe: +v(1)[4], n: D.ms.length - i }; })()`);
+    ok('   una vela traída a medias tras una caída también queda con su cierre', cae.paso !== cae.debe && cae.queda === cae.debe && cae.n === 2, J(cae));
     const h = await b.eval(`(async () => { const D = velas.data, t = D.ms[D.ms.length - 1]; red.rest = 'falla'; red.pedidos.length = 0;
       for (let k = 0; k < 25; k++) { red.tick(red.vela('BTCUSDT', '1m', t + 5 * 6e4, t + 5.5 * 6e4)); await new Promise((r) => setTimeout(r, 100)); }
       return red.pedidos.filter((u) => /klines/.test(u)).length; })()`);
@@ -100,10 +120,24 @@ async function sinStream() {
       const a = abiertos(); window.__oculta = true; document.dispatchEvent(new Event('visibilitychange')); await w(700); const o = abiertos();
       window.__oculta = false; document.dispatchEvent(new Event('visibilitychange')); await w(400); return [a, o, abiertos()]; })()`);
     ok('teléfono: tras un minuto fuera de la vista suelta el stream, y al volver lo abre', J(r) === '[1,0,1]', J(r));
+    const s = await b.eval(`(async () => { const w = (ms) => new Promise((r) => setTimeout(r, ms)), abiertos = () => red.socks.filter((s) => s.readyState === 1).length;
+      window.__oculta = true; document.dispatchEvent(new Event('visibilitychange')); await w(700); dispatchEvent(new Event('online')); await w(400); const o = abiertos();
+      window.__oculta = false; document.dispatchEvent(new Event('visibilitychange')); await w(400); return [o, abiertos()]; })()`);
+    ok('   y fuera de la vista no lo vuelve a abrir porque cambie la red', J(s) === '[0,1]', J(s));
     ok('   sin errores', !b.errors().length, J(b.errors()));
   } finally { await b.close(); }
 }
 
-const r = await Promise.allSettled([horario(), plazos(), bolsaMuda(), cierres(), pestanas(), sinStream()]); // cada una cierra su navegador
+async function elegir() { // tras un hueco grande la puesta al día recarga: si entretanto se elige otro par, manda ese
+  const b = await open(9607, uno('BTCUSDT', '1m'), {});
+  try {
+    await until(b, `typeof velas === 'object' && velas.data.ms.length > 900`, 8000);
+    const r = await b.eval(`(async () => { const w = (ms) => new Promise((r) => setTimeout(r, ms)), dn = Date.now; red.lento = 500; Date.now = () => dn() + 3 * 864e5; dispatchEvent(new Event('online')); await w(300);
+      red.lento = 1500; document.querySelector('#lists .it[data-s="ETHUSDT"]').click(); await w(3500); return { s: velas.cfg.symbol, n: velas.data.ms.length }; })()`);
+    ok('elegir otro par mientras se pone al día: queda el elegido', r.s === 'ETHUSDT' && r.n === 1000, J(r));
+  } finally { await b.close(); }
+}
+
+const r = await Promise.allSettled([horario(), plazos(), bolsaMuda(), cierres(), pestanas(), sinStream(), redLenta(), elegir()]); // cada una cierra su navegador
 for (const x of r) if (x.status === 'rejected') ok('la prueba terminó', false, x.reason.stack);
 done();

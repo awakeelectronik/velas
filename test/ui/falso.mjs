@@ -16,7 +16,10 @@ export const falso = (opt = {}) => `(() => {
     const f = (x) => x.toFixed(2);
     return [t, f(P[0]), f(Math.max(...P) * 1.001), f(Math.min(...P) * 0.999), f(P[12]), N.sinVolumen ? '0' : f(100 * (1.2 + Math.sin(t / L)) * (fin - t) / L)];
   };
-  const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+  const json = (body, status = 200) => { // cuerpo: ms que tarda en llegar lo que va tras las cabeceras
+    const t = JSON.stringify(body);
+    return new Response(N.cuerpo ? new ReadableStream({ start(c) { setTimeout(() => { c.enqueue(new TextEncoder().encode(t)); c.close(); }, N.cuerpo); } }) : t, { status });
+  };
   const real = window.fetch;
   window.fetch = (u, o = {}) => {
     u = String(u);
