@@ -94,6 +94,38 @@
     if (q === '0') localStorage.removeItem('velas.yo');
     if (localStorage.getItem('velas.yo')) YO = '&yo=1';
   } catch { /* sin almacenamiento */ }
+
+  // ---------- Conteo de uso, sin identificador ----------
+  // Una vez al día, el aparato le dice al servidor si es la primera vez que abre Velas ("nueva") o cuántas semanas
+  // hace de esa primera vez ("vuelve", semana 1, 2…). Nada distingue a un aparato de otro: la fecha se queda aquí
+  // (velas.uso = { d: primer día, u: último día avisado }) y el servidor solo ve la semana (52 = un año o más). El día
+  // es el de Colombia en todas partes, el mismo con que se cuenta: así cada aparato suma uno por día, ni más ni menos.
+  // Solo desde el sitio publicado. Lo que dice la política: privacidad.html.
+  const USO = 'velas.uso';
+  const diaCO = () => new Date(Date.now() - 18e6).toISOString().slice(0, 10);
+  const usoLeer = () => { try { const o = JSON.parse(localStorage.getItem(USO)); return o && typeof o.u === 'string' ? o : null; } catch { return null; } };
+  function usoAvisar() {
+    const uso = usoLeer(), hoy = diaCO();
+    if (!uso || uso.u === hoy || document.visibilityState !== 'visible' || !navigator.onLine) return;
+    const guardar = (u) => { try { localStorage.setItem(USO, JSON.stringify({ d: uso.d, u })); } catch { /* lleno */ } };
+    const semana = uso.d ? Math.min(52, Math.max(1, Math.floor((Date.parse(hoy) - Date.parse(uso.d)) / 6048e5) + 1)) : 0;
+    guardar(hoy); // antes de avisar: dos pestañas a la vez no cuentan dos
+    fetch(`api/uso?v=${uso.u ? 'vuelve' + (semana ? '&semana=' + semana : '') : 'nueva'}${YO}`, { cache: 'no-store' })
+      .then((r) => { if (!r.ok) throw new Error(r.status); })
+      .catch(() => guardar(uso.u)); // no llegó: se intenta otra vez más tarde
+  }
+  if (location.hostname === 'velas.micapi.com') {
+    try {
+      if (!usoLeer()) { // quien ya usaba Velas antes de que esto existiera no es nuevo: la fecha, la de la mudanza si la hay
+        const ya = !!localStorage.getItem('velas.cfg.v1'), mud = (localStorage.getItem('velas.mudanza') || '').slice(0, 10);
+        localStorage.setItem(USO, JSON.stringify({ d: ya ? mud || null : diaCO(), u: ya ? 'antes' : '' }));
+      }
+      usoAvisar();
+      document.addEventListener('visibilitychange', usoAvisar);
+      window.addEventListener('online', usoAvisar);
+      setInterval(usoAvisar, 6e5); // la app que queda abierta de un día para otro
+    } catch { /* sin almacenamiento no se cuenta */ }
+  }
   const MARKETS = {
     spot: {
       rest: ['https://data-api.binance.vision', 'https://api.binance.com'], path: '/api/v3/klines',

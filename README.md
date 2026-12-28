@@ -275,6 +275,10 @@ botón de tienda, `./deploy/tiendas.sh` pone en `TIENDAS` de `landing/landing.js
   `/var/www/velas/descargas/`. Es la única dirección que se deja indexar: la app lleva `noindex`.
   Ese mismo sitio de nginx sirve la app en `/app/` (y su API en `/app/api/`), con las cabeceras de
   la app y no las de la landing.
+- Conteo de uso: no hay analítica ni identificadores. Una vez al día (el de Colombia) la app publicada
+  pide `/app/api/uso?v=nueva` (primera vez en ese aparato) o `?v=vuelve&semana=N` (semanas desde esa
+  primera vez); nginx contesta 204 y lo que cuenta es la línea del registro. Está en `app.js`
+  («Conteo de uso»), lo explica `privacidad.html` y lo prueba `test/ui/uso.mjs`.
 - https://awakesoft.tech (y www) sirve la app, igual que velas.andino.trade y sin redirigir, desde
   ese mismo archivo de nginx. Los tres nombres comparten un certificado (`--cert-name
   velas.micapi.com`). DNS: A `velas` (micapi.com), A `@` y CNAME `www` (awakesoft.tech).
