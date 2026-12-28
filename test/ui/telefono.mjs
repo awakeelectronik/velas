@@ -118,6 +118,16 @@ async function suite({ w, h, dpr }, port) {
     await back(); s = await st();
     ok(`${T}    "atrás" lo cierra`, !s.cfg && !s.armed, J(s));
 
+    // ---- ojo: ocultar el panel de Squeeze y ADX ----
+    const eye = () => b.eval(`(() => { const q = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; }; return { n: velas.chart.panes().length, h: velas.chart.panes()[0].getHeight(), e: q(document.getElementById('indBtn')), g: q(document.querySelector('.legend.ind')) }; })()`);
+    const e0 = await eye();
+    ok(`${T} el ojo del panel de abajo es del tamaño del dedo y no pisa la leyenda`, e0.n === 2 && e0.e.r - e0.e.l >= 32 && e0.e.b - e0.e.t >= 32 && e0.e.r <= e0.g.l, J(e0));
+    await b.tap('#indBtn'); await b.sleep(300);
+    const e1 = await eye();
+    ok(`${T}    un toque lo oculta y el precio gana ese alto`, e1.n === 1 && e1.h > e0.h * 1.3 && e1.e.b <= h && e1.e.b - e1.e.t >= 32, J(e1));
+    await b.tap('#indBtn'); await b.sleep(300);
+    ok(`${T}    y otro lo devuelve`, (await eye()).n === 2 && Math.abs((await eye()).h - e0.h) < 2, J(await eye()));
+
     // ---- dibujo con el dedo ----
     const a = await pt(40, 'h', -30), c = await pt(12, 'l', 30), mid = { x: (a.x + c.x) / 2, y: Math.min(a.y, c.y) - 40 };
     await b.tap('#tools [data-tool="line"]'); s = await st();

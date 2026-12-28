@@ -104,7 +104,8 @@ en dos columnas. Instalada, abre también sin red (la app; las velas necesitan c
   uno las fechas se corren un día hasta que llegan las velas reales. Un dibujo puesto en el futuro
   guarda esa misma hora.
 - Squeeze y ADX van sobrepuestos en el panel de abajo: el eje derecho es del ADX y el histograma
-  usa una escala propia sin eje (su valor sale en la leyenda).
+  usa una escala propia sin eje (su valor sale en la leyenda). El ojo junto a su leyenda oculta el
+  panel y el precio ocupa todo el alto; el mismo ojo, que queda abajo a la izquierda, lo devuelve.
 - El separador entre paneles y las escalas se arrastran. **R** (o el botón ↺) reinicia la vista:
   escalas en automático, zoom por defecto, últimas velas y alto de paneles. Cambiar de par o de
   temporalidad reinicia escalas y zoom solo.

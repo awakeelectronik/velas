@@ -132,6 +132,29 @@ try {
   ok('   Esc lo cierra', await b.eval(`document.getElementById('cfg').hidden`));
   await b.eval(`velas.draw.list.length = 0`);
 
+  // ---- ojo: ocultar el panel de Squeeze y ADX ----
+  const ind = () => b.eval(`(() => { const ps = velas.chart.panes(), e = document.getElementById('indBtn').getBoundingClientRect(), L = document.querySelectorAll('.legend'), c = document.getElementById('chart').getBoundingClientRect(), last = ps[ps.length - 1].getHTMLElement().getBoundingClientRect(), v = velas.chart.priceScale('right', 0).getVisibleRange(); return { on: velas.cfg.panel, n: ps.length, h: ps.map((p) => p.getHeight()), leg: L[1].hidden, text: L[1].textContent, vis: velas.series.sqz.options().visible && velas.series.adx.options().visible, eye: [e.left - c.left, e.top - last.top, last.bottom - e.bottom, e.width], title: document.getElementById('indBtn').title, lo: v.from, hi: v.to }; })()`);
+  const sep = await b.eval(`(() => { const r = velas.chart.panes()[1].getHTMLElement().getBoundingClientRect(); return { x: r.left + 500, y: r.top - 0.5 }; })()`);
+  await drag(sep, { x: sep.x, y: sep.y - 80 });
+  const i0 = await ind();
+  ok('el ojo está junto a la leyenda de Squeeze y ADX', i0.on && i0.n === 2 && !i0.leg && i0.eye[0] < 10 && i0.eye[1] >= 0 && i0.eye[1] < 8 && i0.title === 'Ocultar Squeeze y ADX', J(i0));
+  await b.click('#indBtn'); await b.sleep(300);
+  const i1 = await ind();
+  ok('   lo oculta: el precio ocupa todo el alto y su escala no cambia', !i1.on && i1.n === 1 && i1.leg && !i1.vis && i1.h[0] > i0.h[0] + i0.h[1] - 3 && near(i1.lo, i0.lo, 1e-6) && near(i1.hi, i0.hi, 1e-6), J([i0, i1]));
+  ok('   y el ojo queda abajo a la izquierda', i1.eye[2] >= 0 && i1.eye[2] < 12 && i1.eye[0] < 60 && i1.title === 'Mostrar Squeeze y ADX', J(i1));
+  await b.click(tab(1)); await b.sleep(600); await b.click(tab(2)); await b.sleep(600);
+  ok('   sigue oculto al cambiar de pestaña', (await ind()).n === 1 && (await st()).n > 500);
+  await b.click('#indBtn'); await b.sleep(300);
+  const i2 = await ind();
+  ok('   otro clic lo devuelve, con el alto que tenía', i2.on && i2.n === 2 && !i2.leg && i2.vis && near(i2.h[1], i0.h[1], 2) && /ADX 14\/14\s*\d/.test(i2.text), J([i0, i2]));
+  await b.click(tab(1)); await b.sleep(600); await b.click('#indBtn'); await b.sleep(200); await b.click(tab(2)); await b.sleep(600);
+  await b.send('Page.reload'); await b.sleep(4500);
+  const i3 = await ind();
+  ok('   al recargar sigue oculto', !i3.on && i3.n === 1 && i3.leg && (await st()).n > 500, J(i3));
+  await b.eval(`document.getElementById('resetBtn').click()`); await b.sleep(400);
+  const i4 = await ind();
+  ok('   Restablecer lo devuelve', i4.on && i4.n === 2 && i4.vis && i4.h[1] > 100, J(i4));
+
   console.log('errores:', J(b.errors()));
   ok('sin errores en consola', b.errors().length === 0, J(b.errors()));
 } finally { await b.close(); }

@@ -166,6 +166,13 @@
   #tools button { padding: 4px 5px; font-size: 11px; min-width: 34px; }
   #tools svg { display: block; margin: auto; }
   #drawDel { color: var(--down); }
+  #indBtn { /* el ojo que oculta o muestra el panel de Squeeze y ADX; su altura la pone app.js */
+    position: absolute; left: 5px; z-index: 4; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 3px 4px; font-size: 11px;
+  }
+  #indBtn .no, #indBtn:not(.off) span { display: none; }
+  #indBtn.off .no { display: inline; }
+  #indBtn.off { background: var(--panel); border-color: var(--line); padding: 3px 7px 3px 5px; } /* tapa el logo de TradingView; con left: 54px queda a su lado */
+  .legend.ind { left: 34px; }
   #drawCfg { /* opciones del dibujo seleccionado, junto a las herramientas */
     position: absolute; left: 52px; top: 72px; z-index: 7; width: 222px; max-width: calc(100% - 58px); padding: 6px 10px 8px;
     max-height: calc(100% - 78px); overflow-y: auto; overscroll-behavior: contain;
@@ -225,7 +232,7 @@
   /* Sin mouse no hay "pasar por encima": los botones de la lista quedan a la vista y todo se agranda. */
   @media (hover: none) {
     #lists button { display: inline-block; }
-    #tools button:not(.on):not(#drawDel):hover, #dcIvs button:not(.on):hover { color: var(--muted); background: none; } /* tras tocar, el botón no queda como armado */
+    #tools button:not(.on):not(#drawDel):hover, #dcIvs button:not(.on):hover, #indBtn:not(.off):hover { color: var(--muted); background: none; } /* tras tocar, el botón no queda como armado */
     .tab:not(.on) button { display: none; } /* se cierra la pestaña que se ve */
     .tab:not(.on) { min-width: 74px; }
     .tab:not(.on):hover, #tabAdd:hover { color: var(--muted); background: none; }
@@ -239,6 +246,7 @@
     #lists button { min-width: 32px; }
     .tab { height: 34px; }
     #tabAdd { margin-bottom: 1px; min-width: 36px; }
+    .legend.ind { left: 40px; }
     #menu button { padding: 5px 14px; }
     .sg { height: 44px; gap: 10px; padding: 0 10px; font-size: 14px; }
     .sg .tk { min-width: 72px; font-size: 15px; }
@@ -397,6 +405,7 @@
     <button type="button" id="drawCfgBtn" title="Opciones del dibujo seleccionado (o doble clic sobre él)" aria-label="Opciones del dibujo" hidden>⚙</button>
     <button type="button" id="drawDel" title="Borrar el dibujo seleccionado (Supr)" aria-label="Borrar el dibujo" hidden>✕</button>
   </div>
+  <button type="button" id="indBtn"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1.3 8S3.8 3.6 8 3.6 14.7 8 14.7 8 12.2 12.4 8 12.4 1.3 8 1.3 8z"/><circle cx="8" cy="8" r="2"/><path class="no" d="M2.5 13.5l11-11"/></svg><span>Squeeze · ADX</span></button>
   <aside id="drawCfg" class="pop" aria-label="Opciones del dibujo" hidden>
     <div class="row"><b id="dcTitle"></b><span class="grow"></span><button type="button" title="Cerrar" aria-label="Cerrar">×</button></div>
     <div class="row" data-for="text"><input type="text" data-o="text" maxlength="120" autocomplete="off" spellcheck="false" aria-label="Texto"></div>

@@ -90,6 +90,8 @@
     'en compresión': 'squeeze on',
     'liberado': 'fired',
     'sin compresión': 'no squeeze',
+    'Ocultar Squeeze y ADX': 'Hide Squeeze and ADX',
+    'Mostrar Squeeze y ADX': 'Show Squeeze and ADX',
     // Buscador
     'Símbolos que coinciden': 'Matching symbols',
     'Índice': 'Index',

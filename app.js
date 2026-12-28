@@ -130,6 +130,7 @@
     ],
     sqz: { bbLen: 20, bbMult: 2, kcLen: 20, kcMult: 1.5, useTR: true, lazyBear: true },
     adx: { len: 14, smooth: 14, mode: 'wilder', level: 23, di: false },
+    panel: true, // el panel de abajo (Squeeze y ADX), que se oculta con su ojo
     volume: true, log: false, side: !matchMedia('(max-width: 760px)').matches, // en el teléfono la lista arranca cerrada
     fib: { // niveles de las dos herramientas de Fibonacci
       ret: [
@@ -314,15 +315,33 @@
   const futS = chart.addSeries(LWC.LineSeries, { ...quiet, autoscaleInfoProvider: () => null }, 0); // solo horas, sin valores: el futuro
   const SERIES = [candleS, volS, ...maS, sqzS, zeroS, adxS, diPS, diMS, futS];
 
-  const panes = chart.panes();
+  let panes = chart.panes();
   const STRETCH = [3, 1.3]; // alto relativo de precio y de Squeeze + ADX
+  let stretch = STRETCH;    // el que tiene (el separador se arrastra); se conserva mientras el panel está oculto
   const BAR_PX = 8, RIGHT_GAP = 6;
-  panes.forEach((p, i) => p.setStretchFactor(STRETCH[i]));
+  const layPanes = () => panes.forEach((p, i) => p.setStretchFactor(stretch[i]));
+  layPanes();
+
+  // Muestra u oculta el panel de Squeeze y ADX, según cfg.panel. La librería no oculta paneles, pero
+  // retira el que se queda sin series: ocultas, las suyas esperan en el de precio, donde no se pintan
+  // ni cuentan para la escala. El panel que vuelve es nuevo: hay que darle otra vez alto y márgenes.
+  const IND_S = [sqzS, zeroS, adxS, diPS, diMS];
+  function syncPanel() {
+    const on = cfg.panel;
+    for (const s of IND_S) s.applyOptions({ visible: on && (cfg.adx.di || (s !== diPS && s !== diMS)) });
+    if (on === panes.length > 1) return;
+    if (!on) stretch = panes.map((p) => p.getStretchFactor());
+    for (const s of IND_S) s.moveToPane(on ? 1 : 0);
+    panes = chart.panes();
+    if (!on) return;
+    for (const id of ['sqz', 'right']) chart.priceScale(id, 1).applyOptions({ scaleMargins: IND_MARGINS });
+    layPanes();
+  }
 
   // Vuelve la vista al estado inicial: escalas de precio en automático y las últimas velas a la
   // derecha con el zoom por defecto. Con `layout`, además restaura el alto de los paneles.
   function resetView(layout) {
-    if (layout) panes.forEach((p, i) => p.setStretchFactor(STRETCH[i]));
+    if (layout) { stretch = STRETCH; layPanes(); }
     panes.forEach((_, i) => chart.priceScale('right', i).setAutoScale(true));
     const n = D.t.length;
     if (!n) return;
@@ -345,16 +364,21 @@
     adxVal: LG[1].appendChild(mk('span', 'v')),
     di: LG[1].appendChild(mk('span')),
   };
+  LG[1].classList.add('ind');
+  const eye = $('indBtn'); // el ojo: junto a la leyenda de Squeeze y ADX o, si están ocultos, abajo de la gráfica
   function placeLegends() {
     const base = el.getBoundingClientRect().top;
     panes.forEach((p, i) => {
       const pe = p.getHTMLElement();
-      if (pe) LG[i].style.top = (pe.getBoundingClientRect().top - base + 6) + 'px';
+      if (!pe) return;
+      const r = pe.getBoundingClientRect();
+      LG[i].style.top = (r.top - base + 6) + 'px';
+      if (i === panes.length - 1) eye.style.top = (i ? r.top - base + 2 : r.bottom - base - eye.offsetHeight - 6) + 'px';
     });
   }
   const ro = new ResizeObserver(placeLegends);
   ro.observe(el);
-  panes.forEach((p) => { const pe = p.getHTMLElement(); if (pe) ro.observe(pe); });
+  { const pe = panes[0].getHTMLElement(); if (pe) ro.observe(pe); } // si el de abajo se mueve, aparece o se va, este cambia de alto
   el.addEventListener('pointerup', () => requestAnimationFrame(placeLegends));
 
   const fmt = (x, p) => (x === x && x !== undefined ? x.toLocaleString('en-US', { minimumFractionDigits: p, maximumFractionDigits: p }) : '—');
@@ -1545,8 +1569,8 @@
     } finally { swapping = false; }
     if (snap) {
       if (snap.range) chart.timeScale().setVisibleLogicalRange(snap.range);
-      snap.scales.forEach((r, i) => {
-        const ps = chart.priceScale('right', i);
+      panes.forEach((_, i) => { // el de abajo pudo ocultarse o volver mientras tanto
+        const ps = chart.priceScale('right', i), r = snap.scales[i];
         // En logarítmica la librería entrega el rango en precios pero lo espera ya convertido, con una
         // fórmula que no expone: ahí la escala vuelve en automático.
         if (r && !(cfg.log && !i)) ps.setVisibleRange(r); else ps.setAutoScale(true);
@@ -2261,8 +2285,12 @@
   function applyCfg() {
     cfg.ma.forEach((m, i) => maS[i].applyOptions({ visible: m.on, color: m.color }));
     volS.applyOptions({ visible: cfg.volume });
-    diPS.applyOptions({ visible: cfg.adx.di });
-    diMS.applyOptions({ visible: cfg.adx.di });
+    syncPanel();
+    LG[1].hidden = !cfg.panel;
+    eye.classList.toggle('off', !cfg.panel);
+    eye.title = tr(cfg.panel ? 'Ocultar Squeeze y ADX' : 'Mostrar Squeeze y ADX');
+    eye.setAttribute('aria-label', eye.title);
+    eye.setAttribute('aria-expanded', cfg.panel);
     levelLine.applyOptions({ price: cfg.adx.level });
     chart.priceScale('right', 0).applyOptions({ mode: cfg.log ? LWC.PriceScaleMode.Logarithmic : LWC.PriceScaleMode.Normal });
     syncForm(); syncBar();
@@ -2270,6 +2298,7 @@
     renderAll();
     syncTools(); // los niveles de Fibonacci también son ajustes
   }
+  eye.addEventListener('click', () => { cfg.panel = !cfg.panel; save(); applyCfg(); placeLegends(); });
   let cfgTimer = 0;
   cfgEl.addEventListener('input', (e) => {
     const f = e.target;
