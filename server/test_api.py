@@ -120,6 +120,8 @@ class FakeYahoo:
             raise self.fail
         if symbol == 'NOPE':
             raise api.NotFound(symbol)
+        if symbol == 'FONDO' and yiv == '1m':  # un fondo: tiene velas de un día y no de un minuto
+            return chart([], [])
         n = int((self.now - T0) // 60) + 1
         first = max(0, n - 5) if query == 'range=1d' else 0
         ts = [T0 + 60 * i for i in range(first, n)]
@@ -176,6 +178,73 @@ class Cache(unittest.TestCase):
         with self.assertRaises(api.Upstream):        # sin nada guardado no hay qué servir
             self.y.fail = api.Upstream('HTTP 500')
             self.store.get('MSFT', '1m')
+
+    def test_sin_velas_en_un_intervalo_no_esconde_los_demas(self):
+        for _ in range(3):
+            with self.assertRaises(api.NotFound):
+                self.store.get('FONDO', '1m')
+        self.assertEqual(len(self.y.calls), 1)       # se recuerda: no se vuelve a preguntar…
+        self.assertTrue(len(self.store.get('FONDO', '1d').t))  # …pero en 1 día sí abre
+
+    def test_un_no_existe_de_paso_no_borra_la_serie(self):
+        self.store.get('AAPL', '1m')
+        self.y.now += 10
+        self.y.fail = api.NotFound('AAPL')
+        self.assertEqual(len(self.store.get('AAPL', '1m').t), 11)
+        self.y.fail = None
+        self.y.now += 65                             # y al rato se pone al día
+        self.assertEqual(len(self.store.get('AAPL', '1m').t), 12)
+        self.assertTrue(len(self.store.get('AAPL', '1d').t))
+
+    def test_con_yahoo_caido_no_se_insiste_en_cada_pedido(self):
+        self.store.get('AAPL', '1m')
+        self.y.now += api.FULL_TTL + 60              # la historia ya venció: toca pedirla entera
+        self.y.fail = api.Upstream('HTTP 500')
+        antes = len(self.y.calls)
+        for _ in range(60):                          # 60 pedidos en 30 s
+            self.assertTrue(self.store.get('AAPL', '1m').full_at)
+            with self.assertRaises(api.Upstream):
+                self.store.get('MSFT', '1m')         # y otro símbolo, sin nada guardado
+            self.y.now += 0.5
+        self.assertLessEqual(len(self.y.calls) - antes, 10)
+        self.assertNotIn(('MSFT', '1m'), self.store.series)
+        self.y.fail = None
+        self.y.now += api.RETRY_MAX                  # vuelve Yahoo: se pone al día y olvida los fallos
+        self.assertTrue(len(self.store.get('MSFT', '1m').t))
+        self.store.get('AAPL', '1m')
+        self.assertEqual(self.store.downs, {})
+
+    def test_si_yahoo_limita_se_le_da_un_respiro(self):
+        import io
+        import urllib.error
+        real, reloj, hechas = api.urllib.request.urlopen, [1000.0], []
+
+        def limita(req, timeout=0):
+            hechas.append(req.full_url)
+            raise urllib.error.HTTPError(req.full_url, codigo[0], 'x', {}, io.BytesIO())
+
+        codigo, tiempo = [429], api.time
+        api.urllib.request.urlopen = limita
+        api.time = type('T', (), {'time': staticmethod(lambda: reloj[0]), 'sleep': staticmethod(lambda s: None)})
+        try:
+            for esperado in (30, 60, 120, 240, 300, 300):
+                n = len(hechas)
+                for _ in range(5):                   # la primera prueba los dos servidores; las demás ni salen
+                    with self.assertRaises(api.Upstream):
+                        api.yahoo('/x', lambda j: j)
+                self.assertEqual(len(hechas) - n, 2)
+                self.assertEqual(api._pause[0] - reloj[0], esperado)
+                reloj[0] += esperado
+            codigo[0] = 500                          # otra falla no pausa
+            for _ in range(2):
+                n = len(hechas)
+                with self.assertRaises(api.Upstream):
+                    api.yahoo('/x', lambda j: j)
+                self.assertEqual(len(hechas) - n, 2)
+        finally:
+            api.urllib.request.urlopen, api.time = real, tiempo
+            api._pause[:] = [0.0, 0]
+            api._last_call[0] = 0.0
 
     def test_recorte_como_binance(self):
         s = self.store.get('AAPL', '1m')

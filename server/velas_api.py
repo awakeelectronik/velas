@@ -65,6 +65,8 @@ FULL_TTL = 6 * 3600   # la historia se vuelve a pedir entera cada tanto (splits,
 LIVE_TTL = 3          # con el mercado abierto, la cola se refresca como mucho cada 3 s
 IDLE_TTL = 60         # con el mercado cerrado, cada minuto
 MISS_TTL = 600        # un símbolo que no existe no se vuelve a preguntar en 10 minutos
+RETRY_MAX = 30        # tras un fallo, cada serie espera 2, 4, 8… s (hasta esto) antes de volver a preguntar
+PAUSE, PAUSE_MAX = 30, 300  # si Yahoo limita (429) en sus dos servidores, nadie le pregunta por un rato
 MAX_SERIES = 48       # series en memoria (cada una ≤ ~250 KB)
 MAX_LIMIT = 1000
 SEARCH_TTL = 24 * 3600  # lo que Yahoo contesta a una búsqueda sirve un día
@@ -80,6 +82,10 @@ GLOBEX = ('CME', 'CMX', 'NYM')
 
 class NotFound(Exception):
     pass
+
+
+class Empty(NotFound):
+    """El símbolo puede existir, pero no tiene velas en ese intervalo (un fondo no las tiene de 1 minuto)."""
 
 
 class Upstream(Exception):
@@ -107,12 +113,17 @@ def resolve(text):
 _gate = threading.Semaphore(4)     # consultas simultáneas a Yahoo
 _pace = threading.Lock()
 _last_call = [0.0]
+_pause = [0.0, 0]                  # [hasta cuándo no se le pregunta a Yahoo, segundos de la última pausa]
 
 
 def yahoo(path, pick):
     """GET a Yahoo, por turno y sin pasar de ~5 consultas por segundo en total. `pick` saca del JSON lo
-    que interesa: si la respuesta no trae esa forma se prueba el otro host. Lanza NotFound o Upstream."""
-    err = None
+    que interesa: si la respuesta no trae esa forma se prueba el otro host. Lanza NotFound o Upstream.
+    Si los dos limitan (429), se le deja de preguntar 30 s, y el doble cada vez hasta 5 minutos:
+    insistir solo alarga el castigo."""
+    err, limited = None, 0
+    if time.time() < _pause[0]:
+        raise Upstream('en pausa por límite')
     with _gate:
         with _pace:
             wait = _last_call[0] + 0.2 - time.time()
@@ -126,13 +137,23 @@ def yahoo(path, pick):
                     raw = r.read()
                     if r.headers.get('Content-Encoding') == 'gzip':
                         raw = gzip.decompress(raw)
-                return pick(json.loads(raw))
+                out = pick(json.loads(raw))
+                _pause[1] = 0
+                return out
             except urllib.error.HTTPError as e:
-                if e.code in (400, 404, 422):
+                if e.code == 404:
                     raise NotFound(path)
+                if e.code in (400, 422):
+                    raise Empty(path)
+                limited += e.code == 429
                 err = 'HTTP %d' % e.code
             except Exception as e:  # red, JSON roto
                 err = type(e).__name__
+        if limited == len(YAHOO):
+            with _pace:
+                if time.time() >= _pause[0]:  # las que ya iban en camino no la vuelven a doblar
+                    _pause[1] = min(PAUSE_MAX, _pause[1] * 2 or PAUSE)
+                    _pause[0] = time.time() + _pause[1]
     raise Upstream(err or 'sin respuesta')
 
 
@@ -335,7 +356,8 @@ class Store:
     def __init__(self, fetch=fetch_chart, clock=time.time):
         self.fetch, self.clock = fetch, clock
         self.series = OrderedDict()
-        self.misses = {}
+        self.misses = {}  # símbolo, o (símbolo, intervalo) si solo falta ese → hasta cuándo no se pregunta
+        self.downs = {}   # (símbolo, intervalo) → (fallos seguidos de Yahoo, hasta cuándo no se insiste)
         self.lock = threading.Lock()
 
     def get(self, symbol, interval):
@@ -343,7 +365,7 @@ class Store:
         key = (symbol, interval)
         now = self.clock()
         with self.lock:
-            if self.misses.get(symbol, 0) > now:
+            if max(self.misses.get(symbol, 0), self.misses.get(key, 0)) > now:
                 raise NotFound(symbol)
             s = self.series.get(key)
             if s is None:
@@ -354,6 +376,12 @@ class Store:
         yiv, _, full_q, tail_q = INTERVALS[interval]
         with s.lock:  # una sola consulta a Yahoo por serie a la vez; las demás esperan y reutilizan
             now = self.clock()
+            fails, until = self.downs.get(key, (0, 0))
+            if now < until:  # acaba de fallar: se sirve lo que hay, sin insistirle a Yahoo
+                if s.full_at:
+                    return s
+                self._drop(key, s)
+                raise Upstream('reintento en %d s' % (until - now + 1))
             try:
                 if not s.full_at or now - s.full_at > FULL_TTL:
                     self._full(s, symbol, interval, yiv, full_q, now)
@@ -363,25 +391,39 @@ class Store:
                         s.meta, s.tail_at = meta, now
                     else:
                         self._full(s, symbol, interval, yiv, full_q, now)
-            except NotFound:
+                self.downs.pop(key, None)
+            except NotFound as e:
+                if s.full_at:  # ya dio velas: un «no existe» de paso no borra lo bueno
+                    self._down(key, 0, now + IDLE_TTL)
+                    return s
+                self._drop(key, s)
                 with self.lock:
-                    self.series.pop(key, None)
                     if len(self.misses) > 2000:
                         self.misses.clear()
-                    self.misses[symbol] = now + MISS_TTL
+                    self.misses[key if isinstance(e, Empty) else symbol] = now + MISS_TTL
                 raise
             except Upstream:
+                self._down(key, fails + 1, now + min(RETRY_MAX, 2 ** min(fails + 1, 9)))
                 if not s.full_at:  # nada que servir
-                    with self.lock:
-                        self.series.pop(key, None)
+                    self._drop(key, s)
                     raise
-                s.tail_at = now + 2  # sirve lo que hay y reintenta en unos segundos
             return s
+
+    def _drop(self, key, s):  # una serie sin velas no ocupa el lugar de una que sí las tiene
+        with self.lock:
+            if self.series.get(key) is s:
+                del self.series[key]
+
+    def _down(self, key, fails, until):
+        with self.lock:
+            if len(self.downs) > 2000:
+                self.downs.clear()
+            self.downs[key] = (fails, until)
 
     def _full(self, s, symbol, interval, yiv, query, now):
         rows, meta = parse_chart(self.fetch(symbol, yiv, query, now), interval)
         if not rows:
-            raise NotFound(symbol)
+            raise Empty(symbol)
         s.set_rows(rows)
         s.meta, s.full_at, s.tail_at = meta, now, now
 
