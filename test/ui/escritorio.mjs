@@ -122,7 +122,7 @@ try {
   const pos = await b.eval(`(() => { const c = document.getElementById('cfg').getBoundingClientRect(), bar = document.getElementById('bar').getBoundingClientRect(); return { top: c.top, barBottom: bar.bottom, bottom: c.bottom, right: c.right, ih: innerHeight, iw: innerWidth, w: c.width }; })()`);
   ok('el panel de indicadores abre bajo la barra, del ancho de siempre', pos.top >= pos.barBottom && pos.top < pos.barBottom + 10 && pos.bottom <= pos.ih && pos.right <= pos.iw && pos.w === 292, J(pos));
   await b.click('#maRows [data-k="ma.0.on"]'); await b.sleep(300);
-  ok('   apagar una media la quita', await b.eval(`velas.cfg.ma[0].on === false && document.querySelector('.legend').children[3].hidden`));
+  ok('   apagar una media la quita', await b.eval(`velas.cfg.ma[0].on === false && [...document.querySelector('.legend').children].find((e) => /^EMA 10 /.test(e.textContent)).hidden`));
   await b.click('#fibPhy [data-k="fib.phy.1.on"]'); await b.sleep(300);
   ok('   y encender un nivel del PHY lo pinta', await b.eval(`velas.cfg.fib.phy[1].on === true && velas.draw.geom(velas.draw.list.find((d) => d.k === 'phy')).lv.length === 3`));
   await b.eval(`document.getElementById('resetBtn').scrollIntoView({ block: 'center' })`); await b.sleep(150); // con «Acerca de», queda bajo el borde del panel

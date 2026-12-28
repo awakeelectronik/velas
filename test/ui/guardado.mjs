@@ -97,7 +97,7 @@ async function fallas() {
     await b.eval(`toast.hidden = true; logBtn.click()`);
     ok('   al cambiar algo lo dice, una sola vez', /^No se pudo guardar/.test(m) && await b.eval(`toast.hidden`), m);
   } finally { await b.close(); }
-  const roto = (copia) => `if (!sessionStorage.getItem('x')) { sessionStorage.setItem('x', '1'); localStorage.setItem('velas.cfg.v1', '{"v":2,"tabs":[{"s":"ETH'); ${copia ? `localStorage.setItem('velas.cfg.ayer', ${J(J({ day: 'ayer', cfg: CFG }))});` : ''} }`;
+  const roto = (copia) => `if (window.name !== 'sembrado') { window.name = 'sembrado'; localStorage.setItem('velas.cfg.v1', '{"v":2,"tabs":[{"s":"ETH'); ${copia ? `localStorage.setItem('velas.cfg.ayer', ${J(J({ day: 'ayer', cfg: CFG }))});` : ''} }`;
   for (const copia of [true, false]) {
     b = await open(copia ? 9613 : 9614, roto(copia));
     try {

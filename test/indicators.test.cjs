@@ -100,6 +100,28 @@ test('ADX and DI (SMA): mismos DI que Wilder y ADX = SMA del DX', () => {
   }
 });
 
+// Referencias escritas de otra manera: el RSI con la fórmula de Wilder (promedio anterior × (n − 1) + el
+// nuevo, entre n) y el MACD con cada media sembrada y recorrida aparte.
+test('RSI y MACD contra otra forma de calcularlos', () => {
+  const n = 14, g = [], p = [];
+  for (let i = 1; i < C.length; i++) { g.push(Math.max(0, C[i] - C[i - 1])); p.push(Math.max(0, C[i - 1] - C[i])); }
+  let ag = g.slice(0, n).reduce((a, b) => a + b) / n, ap = p.slice(0, n).reduce((a, b) => a + b) / n;
+  const r = Ind.rsi(C, n).val;
+  assert.ok(Number.isNaN(r[n - 1]));
+  near(r[n], 100 * ag / (ag + ap), 1e-9, 'RSI, el primero');
+  for (let i = n; i < g.length; i++) { ag = (ag * (n - 1) + g[i]) / n; ap = (ap * (n - 1) + p[i]) / n; near(r[i + 1], 100 * ag / (ag + ap), 1e-8, `RSI i=${i + 1}`); }
+
+  const media = (src, len) => { const out = []; let v = src.slice(0, len).reduce((a, b) => a + b) / len; out[len - 1] = v; for (let i = len; i < src.length; i++) { v += (src[i] - v) * 2 / (len + 1); out[i] = v; } return out; };
+  const f = media(C, 12), s = media(C, 26), line = s.map((x, i) => f[i] - x), sig = media(line.slice(25), 9);
+  const m = Ind.macd(C, { fast: 12, slow: 26, sig: 9 });
+  assert.ok(Number.isNaN(m.line[24]) && Number.isNaN(m.signal[32]) && !Number.isNaN(m.signal[33]));
+  for (let i = 33; i < C.length; i++) {
+    near(m.line[i], line[i], 1e-7, `MACD i=${i}`); near(m.signal[i], sig[i - 25], 1e-7, `señal i=${i}`);
+    near(m.hist[i], m.line[i] - m.signal[i], 1e-12, `histograma i=${i}`);
+  }
+  assert.equal(Ind.rsi([1, 2, 3, 4], 2).val[3], 100); assert.equal(Ind.rsi([4, 3, 2, 1], 2).val[3], 0); // solo sube, solo baja
+});
+
 test('costo de recalcular todo en 5000 velas', () => {
   const big = (a) => Array.from({ length: 5000 }, (_, i) => a[i % a.length]);
   const h = big(H), l = big(L), c = big(C);
@@ -123,9 +145,12 @@ test('actualizar solo la última vela = recalcular todo', () => {
       sma: Ind.sma(c, 20), ema: Ind.ema(c, 10), sqz: Ind.squeeze(h, l, c, SQZ),
       w: Ind.adx(h, l, c, { len: 14, smooth: 14, mode: 'wilder' }), s: Ind.adx(h, l, c, { len: 14, smooth: 14, mode: 'sma' }),
     };
+    const M = { fast: 12, slow: 26, sig: 9 }, osc = { rsi: Ind.rsi(c, 14), macd: Ind.macd(c, M) };
     for (const f of [1.003, 0.996, 1]) { // la vela sube, baja y vuelve
       const i = n - 1;
       c[i] = C[i] * f; h[i] = Math.max(H[i], c[i]); l[i] = Math.min(L[i], c[i]);
+      if (Ind.rsiLast(c, 14, osc.rsi)) same(osc.rsi.val, Ind.rsi(c, 14).val, `rsi n=${n}`); else assert.ok(n < 17, `rsi n=${n}`);
+      if (Ind.macdLast(c, M, osc.macd)) { const q = Ind.macd(c, M); for (const k of ['line', 'signal', 'hist']) same(osc.macd[k], q[k], `macd ${k} n=${n}`); } else { assert.ok(n < 36, `macd n=${n}`); osc.macd = Ind.macd(c, M); }
       const ok = Ind.smaLast(c, 20, r.sma) && Ind.emaLast(c, 10, r.ema) && Ind.squeezeLast(h, l, c, SQZ, r.sqz)
         && Ind.adxLast(h, l, c, { len: 14, smooth: 14, mode: 'wilder' }, r.w) && Ind.adxLast(h, l, c, { len: 14, smooth: 14, mode: 'sma' }, r.s);
       if (!ok) { assert.ok(n < 30, `n=${n}: no pudo seguir desde la penúltima`); break; } // sin sembrar: el que llama recalcula

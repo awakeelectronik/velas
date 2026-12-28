@@ -57,5 +57,6 @@ export const falso = (opt = {}) => `(() => {
     return true;
   };
 })()`;
-// Lo guardado con que arranca la app: se escribe antes de que ella lea.
-export const guardado = (cfg) => `if (location.protocol !== 'about:' && !localStorage.getItem('velas.cfg.v1')) localStorage.setItem('velas.cfg.v1', ${JSON.stringify(JSON.stringify(cfg))});`;
+// Lo guardado con que arranca la app: se escribe antes de que ella lea, y solo la primera vez. La marca
+// va en window.name: tan temprano, al recargar, localStorage a veces dice que no tiene nada.
+export const guardado = (cfg) => `if (location.protocol !== 'about:' && window === top && window.name !== 'sembrado') { window.name = 'sembrado'; localStorage.setItem('velas.cfg.v1', ${JSON.stringify(JSON.stringify(cfg))}); }`;

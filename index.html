@@ -119,7 +119,7 @@
   #status.wait::before { background: var(--warn); }
   #status.err::before { background: var(--down); }
 
-  #work { flex: 1; min-height: 0; display: flex; position: relative; }
+  #work { --eye: 5px; flex: 1; min-height: 0; display: flex; position: relative; }
   #chart { flex: 1; min-width: 0; position: relative; isolation: isolate; } /* los separadores de paneles (z-index 50) no tapan menús ni el cajón */
 
   #side {
@@ -165,14 +165,19 @@
   }
   #tools button { padding: 4px 5px; font-size: 11px; min-width: 34px; }
   #tools svg { display: block; margin: auto; }
+  #tools svg .up { stroke: var(--up); } #tools svg .down { stroke: var(--down); }
   #drawDel { color: var(--down); }
-  #indBtn { /* el ojo que oculta o muestra el panel de Squeeze y ADX; su altura la pone app.js */
-    position: absolute; left: 5px; z-index: 4; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 3px 4px; font-size: 11px;
+  #indBtn { /* el ojo que oculta o muestra el panel de abajo; su altura la pone app.js, y --eye lo corre al lado de las herramientas si lo tapan */
+    position: absolute; left: var(--eye); z-index: 4; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 3px 4px; font-size: 11px;
   }
   #indBtn .no, #indBtn:not(.off) span { display: none; }
   #indBtn.off .no { display: inline; }
   #indBtn.off { background: var(--panel); border-color: var(--line); padding: 3px 7px 3px 5px; } /* tapa el logo de TradingView; con left: 54px queda a su lado */
-  .legend.ind { left: 34px; max-width: calc(100% - 116px); }
+  .legend.ind { left: calc(var(--eye) + 29px); max-width: calc(100% - 111px - var(--eye)); }
+  #lastBtn { /* vuelve a la última vela; su lugar lo pone app.js */
+    position: absolute; z-index: 4; width: 36px; height: 36px; padding: 0 0 3px; font-size: 20px; line-height: 1;
+    color: var(--text); background: rgba(30, 39, 51, .92); border-color: #3a4656; border-radius: 50%;
+  }
   #drawCfg { /* opciones del dibujo seleccionado, junto a las herramientas */
     position: absolute; left: 52px; top: 72px; z-index: 7; width: 222px; max-width: calc(100% - 58px); padding: 6px 10px 8px;
     max-height: calc(100% - 78px); overflow-y: auto; overscroll-behavior: contain;
@@ -200,7 +205,7 @@
     box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
   }
   .pop h3 { margin: 10px 0 6px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-  .pop h3:first-child { margin-top: 0; }
+  .pop > h3:first-child { margin-top: 0; }
   .pop .row { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
   #cfg .grid { display: grid; grid-template-columns: 1fr 64px 1fr 64px; gap: 5px 6px; align-items: center; }
   .pop label { display: flex; align-items: center; gap: 5px; }
@@ -249,8 +254,9 @@
     #lists button { min-width: 32px; }
     .tab { height: 34px; }
     #tabAdd { margin-bottom: 1px; min-width: 36px; }
-    .legend.ind { left: 40px; }
+    .legend.ind { left: calc(var(--eye) + 35px); }
     #menu button { padding: 5px 14px; }
+    #toast { bottom: 80px; } /* por encima del ojo, que con el panel oculto queda abajo */
     .sg { height: 44px; gap: 10px; padding: 0 10px; font-size: 14px; }
     .sg .tk { min-width: 72px; font-size: 15px; }
     .sg .tg { font-size: 11px; }
@@ -273,6 +279,13 @@
     #tools { top: 40px; display: grid; grid-auto-flow: column; grid-template-rows: repeat(6, auto); }
     #drawCfg { top: 4px; left: 98px; max-width: calc(100% - 104px); max-height: calc(100% - 10px); }
   }
+  /* Teléfono apaisado: a la barra no le cabe todo; el estado queda en su punto y los ajustes en ⚙. */
+  @media (max-height: 520px) and (pointer: coarse) {
+    #status { font-size: 0; gap: 0; margin: 0 2px; }
+    #cfgBtn { font-size: 0; }
+    #cfgBtn::before { content: "⚙"; font-size: 15px; }
+    #bar { gap: 2px; }
+  }
   /* Pantalla angosta: la barra va en dos renglones y la lista es un cajón sobre la gráfica. */
   @media (max-width: 760px) {
     #bar { flex-wrap: wrap; row-gap: 3px; padding: 5px 6px; }
@@ -291,7 +304,8 @@
       box-shadow: -8px 0 24px rgba(0, 0, 0, .5);
     }
     .legend { font-size: 11px; gap: 0 8px; max-width: calc(100% - 64px); }
-    .legend.ind { max-width: calc(100% - 108px); } /* no llega al eje */
+    #tools { gap: 1px; } /* con ⚙ y ✕ a la vista, bajo una leyenda de cinco renglones, cabe justo sobre el panel de abajo */
+    .legend.ind { max-width: calc(100% - 103px - var(--eye)); } /* no llega al eje */
     #cfg { right: 6px; max-width: calc(100% - 12px); }
   }
 </style>
@@ -395,7 +409,7 @@
 </header>
 
 <div id="work">
-  <main id="chart"></main>
+  <main id="chart"><button type="button" id="lastBtn" title="Ir a la última vela (tecla Fin)" aria-label="Ir a la última vela" hidden>»</button></main>
   <div id="tools" role="toolbar" aria-label="Dibujo">
     <button type="button" data-tool="line" title="Línea de A a B (Alt+T): un clic en cada extremo, o arrastra. Con Mayús queda horizontal" aria-label="Línea"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4.2 11.8 11.8 4.2"/><circle cx="3" cy="13" r="1.7"/><circle cx="13" cy="3" r="1.7"/></svg></button>
     <button type="button" data-tool="hline" title="Línea horizontal (Alt+H): un clic en el precio" aria-label="Línea horizontal"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 8h4.8M9.7 8h4.8"/><circle cx="8" cy="8" r="1.7"/></svg></button>
@@ -404,8 +418,8 @@
     <button type="button" data-tool="rule" title="Regla (Alt+M): mide de A a B el cambio de precio, su porcentaje, las velas y el tiempo" aria-label="Regla"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 11.2 11.2 2 14 4.8 4.8 14z"/><path d="m4.3 8.9 1.1 1.1M6.6 6.6l1.1 1.1M8.9 4.3 10 5.4"/></svg></button>
     <button type="button" data-tool="ret" title="Retroceso de Fibonacci (Alt+F): un clic en cada extremo, o arrastra">Fib</button>
     <button type="button" data-tool="phy" title="PHY, extensiones de Fibonacci (Alt+P): un clic en cada extremo, o arrastra">PHY</button>
-    <button type="button" data-tool="long" title="Posición larga (Alt+L): un clic en la entrada; después se arrastran el objetivo, el stop y el final" aria-label="Posición larga"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke-width="1.4"><rect x="2.5" y="2.5" width="11" height="6" rx="1" stroke="#26a69a"/><rect x="2.5" y="8.5" width="11" height="5" rx="1" stroke="#ef5350"/><path d="M8 7.2V3.6M6.4 5.2 8 3.6l1.6 1.6" stroke="currentColor"/></svg></button>
-    <button type="button" data-tool="short" title="Posición corta (Alt+S): un clic en la entrada; después se arrastran el objetivo, el stop y el final" aria-label="Posición corta"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke-width="1.4"><rect x="2.5" y="2.5" width="11" height="5" rx="1" stroke="#ef5350"/><rect x="2.5" y="7.5" width="11" height="6" rx="1" stroke="#26a69a"/><path d="M8 8.8v3.6M6.4 10.8 8 12.4l1.6-1.6" stroke="currentColor"/></svg></button>
+    <button type="button" data-tool="long" title="Posición larga (Alt+L): un clic en la entrada; después se arrastran el objetivo, el stop y el final" aria-label="Posición larga"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke-width="1.4"><rect x="2.5" y="2.5" width="11" height="6" rx="1" class="up"/><rect x="2.5" y="8.5" width="11" height="5" rx="1" class="down"/><path d="M8 7.2V3.6M6.4 5.2 8 3.6l1.6 1.6" stroke="currentColor"/></svg></button>
+    <button type="button" data-tool="short" title="Posición corta (Alt+S): un clic en la entrada; después se arrastran el objetivo, el stop y el final" aria-label="Posición corta"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke-width="1.4"><rect x="2.5" y="2.5" width="11" height="5" rx="1" class="down"/><rect x="2.5" y="7.5" width="11" height="6" rx="1" class="up"/><path d="M8 8.8v3.6M6.4 10.8 8 12.4l1.6-1.6" stroke="currentColor"/></svg></button>
     <button type="button" id="drawCfgBtn" title="Opciones del dibujo seleccionado (o doble clic sobre él)" aria-label="Opciones del dibujo" hidden>⚙</button>
     <button type="button" id="drawDel" title="Borrar el dibujo seleccionado (Supr)" aria-label="Borrar el dibujo" hidden>✕</button>
   </div>
@@ -438,6 +452,24 @@
     <h3>Medias móviles</h3>
     <div id="maRows"></div>
 
+    <h3>Panel de abajo</h3>
+    <div class="row"><select data-k="osc" aria-label="Indicador del panel de abajo">
+      <option value="sqz">Squeeze Momentum y ADX</option>
+      <option value="rsi">RSI</option>
+      <option value="macd">MACD</option>
+    </select></div>
+    <div class="grid" data-osc="rsi">
+      <label for="rsiLen">Longitud</label><input id="rsiLen" type="number" data-k="rsi.len" min="2" max="500" step="1"><span></span><span></span>
+      <label for="rsiHi">Nivel alto</label><input id="rsiHi" type="number" data-k="rsi.hi" min="0" max="100" step="1">
+      <label for="rsiLo">Nivel bajo</label><input id="rsiLo" type="number" data-k="rsi.lo" min="0" max="100" step="1">
+    </div>
+    <div class="grid" data-osc="macd">
+      <label for="macdF">Rápida</label><input id="macdF" type="number" data-k="macd.fast" min="1" max="500" step="1">
+      <label for="macdL">Lenta</label><input id="macdL" type="number" data-k="macd.slow" min="1" max="500" step="1">
+      <label for="macdS">Señal</label><input id="macdS" type="number" data-k="macd.sig" min="1" max="500" step="1">
+    </div>
+
+    <div data-osc="sqz">
     <h3>Squeeze Momentum</h3>
     <div class="grid">
       <span>BB longitud</span><input type="number" data-k="sqz.bbLen" min="2" max="500" step="1">
@@ -461,6 +493,7 @@
       </select>
     </div>
     <div class="row"><label><input type="checkbox" data-k="adx.di"> Mostrar +DI y −DI</label></div>
+    </div>
 
     <h3>Fibonacci</h3>
     <div class="fibs">
@@ -470,6 +503,12 @@
 
     <h3>Gráfica</h3>
     <div class="row"><label><input type="checkbox" data-k="volume"> Volumen</label></div>
+    <div class="row"><label><input type="checkbox" data-k="count"> Tiempo para el cierre de la vela (cripto)</label></div>
+    <div class="row"><label for="look">Colores</label><select id="look" data-k="look">
+      <option value="std">Verde y rojo</option>
+      <option value="cvd">Azul y naranja (daltonismo)</option>
+    </select></div>
+    <div class="row"><label><input type="checkbox" data-k="hollow"> Velas huecas cuando suben</label></div>
 
     <h3>Acerca de</h3>
     <div class="row" id="langRow"><span>Idioma</span><span class="grow"></span><button type="button" data-lang="es" lang="es">Español</button><button type="button" data-lang="en" lang="en">English</button></div>

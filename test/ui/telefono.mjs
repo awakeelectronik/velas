@@ -108,7 +108,7 @@ async function suite({ w, h, dpr }, port) {
     ok(`${T} el panel de indicadores cabe en la pantalla, sin desbordarse por dentro`, s.cfg && s.armed && pan.ok, J(pan));
     sm = await small('#cfg');
     ok(`${T}    y sus controles son del tamaño del dedo`, sm.length === 0, J(sm));
-    const over = await b.eval(`[...document.querySelectorAll('#cfg input, #cfg select, #cfg button')].filter((e) => { const r = e.getBoundingClientRect(), p = document.getElementById('cfg').getBoundingClientRect(); return r.right > p.right - 4 || r.left < p.left + 4; }).map((e) => e.dataset.k || e.id)`);
+    const over = await b.eval(`[...document.querySelectorAll('#cfg input, #cfg select, #cfg button')].filter((e) => { const r = e.getBoundingClientRect(), p = document.getElementById('cfg').getBoundingClientRect(); return r.width && (r.right > p.right - 4 || r.left < p.left + 4); }).map((e) => e.dataset.k || e.id)`);
     ok(`${T}    ninguno queda cortado por el borde`, over.length === 0, J(over));
     await b.eval(`document.querySelector('#cfg [data-k="volume"]').scrollIntoView({ block: 'center' })`); await b.sleep(150);
     const v0 = await b.eval(`velas.cfg.volume`);

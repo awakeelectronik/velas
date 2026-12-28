@@ -193,6 +193,25 @@
     return { adx: a, plus, minus, _s: { mode: 'wilder', tr, pdm, mdm, trur, sp, sm, dx, ar } };
   }
 
+  // ta.rsi: medias de Wilder de las subidas y de las bajadas.
+  const rsiOf = (up, down) => (up !== up || down !== down ? NaN : down === 0 ? 100 : up === 0 ? 0 : 100 - 100 / (1 + up / down));
+  function rsi(src, len) {
+    const n = src.length, u = nan(n), d = nan(n), val = nan(n);
+    for (let i = 1; i < n; i++) { const x = src[i] - src[i - 1]; u[i] = Math.max(x, 0); d[i] = Math.max(-x, 0); }
+    const ru = rma(u, len), rd = rma(d, len);
+    for (let i = 0; i < n; i++) val[i] = rsiOf(ru[i], rd[i]);
+    return { val, _s: { u, d, ru, rd } };
+  }
+
+  // ta.macd: line = EMA rápida − EMA lenta; signal = EMA de esa resta; hist = la diferencia.
+  function macd(src, opt) {
+    const n = src.length, f = ema(src, opt.fast), s = ema(src, opt.slow), line = nan(n), hist = nan(n);
+    for (let i = 0; i < n; i++) line[i] = f[i] - s[i];
+    const signal = ema(line, opt.sig);
+    for (let i = 0; i < n; i++) hist[i] = line[i] - signal[i];
+    return { line, signal, hist, _s: { f, s } };
+  }
+
   // ---------- Solo cambió la última barra (un tick en vivo) ----------
   // Todo lo de arriba es causal: el valor en i depende solo de las barras hasta i. Si solo cambió
   // la última vela, lo anterior queda igual y basta rehacer la última posición con las mismas
@@ -267,7 +286,26 @@
     return true;
   }
 
-  const api = { sma, ema, rma, stdev, highest, lowest, linreg, trueRange, squeeze, squeezePhase, adx, smaLast, emaLast, squeezeLast, adxLast };
+  function rsiLast(src, len, r) {
+    const i = src.length - 1, S = r && r._s;
+    if (!S || r.val.length !== src.length || i < 1) return false;
+    const x = src[i] - src[i - 1];
+    S.u[i] = Math.max(x, 0); S.d[i] = Math.max(-x, 0);
+    if (!expAvgLast(S.u, 1 / len, S.ru) || !expAvgLast(S.d, 1 / len, S.rd)) return false;
+    r.val[i] = rsiOf(S.ru[i], S.rd[i]);
+    return true;
+  }
+
+  function macdLast(src, opt, r) {
+    const i = src.length - 1, S = r && r._s;
+    if (!S || r.line.length !== src.length || !emaLast(src, opt.fast, S.f) || !emaLast(src, opt.slow, S.s)) return false;
+    r.line[i] = S.f[i] - S.s[i];
+    if (!emaLast(r.line, opt.sig, r.signal)) return false;
+    r.hist[i] = r.line[i] - r.signal[i];
+    return true;
+  }
+
+  const api = { sma, ema, rma, stdev, highest, lowest, linreg, trueRange, squeeze, squeezePhase, adx, rsi, macd, smaLast, emaLast, squeezeLast, adxLast, rsiLast, macdLast };
   root.Ind = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

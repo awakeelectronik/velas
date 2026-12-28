@@ -48,7 +48,7 @@ try {
 
   await b.click('#cfgBtn'); await b.sleep(200);
   left = await leftovers('#cfg');
-  ok('Indicadores: todo en inglés', !left.length && await b.eval(`[...document.querySelectorAll('#cfg h3')].map((e) => e.textContent).join()`) === 'Moving averages,Squeeze Momentum,ADX,Fibonacci,Chart,About', J(left));
+  ok('Indicadores: todo en inglés', !left.length && await b.eval(`[...document.querySelectorAll('#cfg h3')].map((e) => e.textContent).join()`) === 'Moving averages,Lower pane,Squeeze Momentum,ADX,Fibonacci,Chart,About', J(left));
   ok('   y el idioma marcado es English', await b.eval(`document.querySelector('#langRow .on').dataset.lang`) === 'en');
   await b.click('#cfgBtn');
 
@@ -95,6 +95,7 @@ try {
 
   // Cambiar a español: queda guardado y vuelve a abrir en español.
   await b.click('#cfgBtn'); await b.sleep(150);
+  await b.eval(`langRow.scrollIntoView({ block: 'center' })`); await b.sleep(150); // al final del panel
   await b.click('#langRow [data-lang="es"]'); await b.sleep(4500);
   L = await lang();
   ok('Español: guardado y en español', L.html === 'es' && L.app === 'es' && L.saved === 'es' && await b.eval(`cfgBtn.textContent`) === 'Indicadores', J(L));
@@ -114,6 +115,7 @@ try {
   L = await lang();
   ok('   sin ?lang, lo guardado gana al navegador', L.app === 'en' && !L.search, J(L));
   await b.click('#cfgBtn'); await b.sleep(150);
+  await b.eval(`langRow.scrollIntoView({ block: 'center' })`); await b.sleep(150); // al final del panel
   await b.click('#langRow [data-lang="es"]'); await b.sleep(4000);
   ok('   y English → Español desde el panel', (await lang()).app === 'es');
   await b.close(); b = null;
@@ -131,7 +133,7 @@ try {
   ok('   lista inicial en español', await b.eval(`velas.cfg.lists.map((l) => l.name).join()`) === 'Índices,Acciones,Materias primas,Cripto');
   ok('   el menú Acciones, en español', await b.eval(`[...mkt.querySelectorAll('optgroup')].map((g) => g.label).join() + '|' + mkt.querySelector('[value="$GOLD"]').textContent`) === 'Acciones,Índices,Materias primas,Divisas|GOLD · Oro');
   await b.click('#cfgBtn'); await b.sleep(150);
-  ok('   Indicadores en español, con Español marcado', await b.eval(`[...document.querySelectorAll('#cfg h3')].map((e) => e.textContent).join() + '|' + document.querySelector('#langRow .on').dataset.lang`) === 'Medias móviles,Squeeze Momentum,ADX,Fibonacci,Gráfica,Acerca de|es');
+  ok('   Indicadores en español, con Español marcado', await b.eval(`[...document.querySelectorAll('#cfg h3')].map((e) => e.textContent).join() + '|' + document.querySelector('#langRow .on').dataset.lang`) === 'Medias móviles,Panel de abajo,Squeeze Momentum,ADX,Fibonacci,Gráfica,Acerca de|es');
   ok('   sin errores', !b.errors().length, J(b.errors()));
   await b.close(); b = null;
 

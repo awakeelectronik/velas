@@ -149,6 +149,13 @@
     sqz: ['#00e676', '#1f8a4c', '#ff1744', '#9c2b3a'],         // sube+, cae+, cae−, sube−
     state: { '1': '#ffb300', '0': '#5c6675', '-1': '#4aa3ff' }, // compresión, liberado, sin compresión
     adx: '#e6e9ee', diPlus: '#26a69a', diMinus: '#ef5350', level: '#7d8796',
+    rsi: '#b18cff', macd: '#4aa3ff', signal: '#ff9800',
+  };
+  // Colores de subida y bajada. Verde y rojo, para quien tiene daltonismo, se distinguen casi solo por
+  // el tono; azul y naranja se separan igual de bien con cualquier vista. applyLook los pasa a COL.
+  const LOOKS = {
+    std: { up: COL.up, down: COL.down, sqz: COL.sqz, macd: COL.macd, signal: COL.signal },
+    cvd: { up: '#56b4e9', down: '#e8702a', sqz: ['#56b4e9', '#2f78ad', '#e8702a', '#a8551f'], macd: '#e6e9ee', signal: '#ffd54f' }, // las líneas del MACD, aparte de sus barras
   };
   const STATE_TXT = { '1': 'en compresión', '0': 'liberado', '-1': 'sin compresión' };
 
@@ -161,7 +168,11 @@
     ],
     sqz: { bbLen: 20, bbMult: 2, kcLen: 20, kcMult: 1.5, useTR: true, lazyBear: true },
     adx: { len: 14, smooth: 14, mode: 'wilder', level: 23, di: false },
-    panel: true, // el panel de abajo (Squeeze y ADX), que se oculta con su ojo
+    panel: true, // el panel de abajo, que se oculta con su ojo
+    osc: 'sqz',  // lo que muestra: sqz (Squeeze y ADX), rsi o macd
+    rsi: { len: 14, hi: 70, lo: 30 }, macd: { fast: 12, slow: 26, sig: 9 },
+    look: 'std', hollow: false, // colores (LOOKS) y velas huecas cuando suben
+    count: true, // cuánto falta para que cierre la vela, bajo el precio
     volume: true, log: false, side: !matchMedia('(max-width: 760px)').matches, // en el teléfono la lista arranca cerrada
     fib: { // niveles de las dos herramientas de Fibonacci
       ret: [
@@ -259,6 +270,9 @@
     for (const k of ['bbMult', 'kcMult']) num(c.sqz, k, F0.sqz, 0.1, 10);
     num(c.adx, 'len', F0.adx, 2, 500, true); num(c.adx, 'smooth', F0.adx, 1, 500, true); num(c.adx, 'level', F0.adx, 0, 100, true);
     one(c.adx, 'mode', F0.adx, ['wilder', 'sma']);
+    one(c, 'osc', F0, ['sqz', 'rsi', 'macd']); one(c, 'look', F0, Object.keys(LOOKS));
+    num(c.rsi, 'len', F0.rsi, 2, 500, true); num(c.rsi, 'hi', F0.rsi, 0, 100, true); num(c.rsi, 'lo', F0.rsi, 0, 100, true);
+    for (const k of ['fast', 'slow', 'sig']) num(c.macd, k, F0.macd, 1, 500, true);
     for (const k of ['ret', 'phy']) c.fib[k].forEach((L, i) => { num(L, 'v', F0.fib[k][i], -10, 50); if (!isColor(L.color)) L.color = F0.fib[k][i].color; });
     for (const k of Object.keys(c.drawDef)) { // las opciones pasan por el mismo filtro que las de un dibujo
       const d = cleanDraw({ ...c.drawDef[k], k, t1: 0, p1: 1, t2: 1, p2: 1, sl: 1, text: 'x' });
@@ -399,7 +413,7 @@
   // Todo cambio pasa por save(): ahí se compara con lo último guardado y, si cambió algo de STEPS,
   // queda un paso { before, after }. Van en memoria, hasta 50. Lo que se escribe seguido (un precio
   // en las opciones) es un solo paso.
-  const STEPS = ['draws', 'lists', 'ma', 'sqz', 'adx', 'fib', 'ivs'], TOGGLES = ['panel', 'volume', 'log', 'drawDef'];
+  const STEPS = ['draws', 'lists', 'ma', 'osc', 'sqz', 'adx', 'rsi', 'macd', 'fib', 'ivs', 'look', 'hollow'], TOGGLES = ['panel', 'volume', 'log', 'count', 'drawDef'];
   const undos = [], redos = [];
   let undoing = false;
   const print = (k, v) => S(k === 'lists' ? v.map((l) => [l.name, l.items]) : v); // plegar una sección no es un cambio
@@ -418,7 +432,7 @@
   function undo(redo) {
     if (tool || editing) { arm(null); return; } // a medio dibujar: se suelta la herramienta
     const e = (redo === true ? redos : undos).pop();
-    if (!e) { toast(tr(redo === true ? 'No hay nada que rehacer.' : 'No hay nada que deshacer.')); return; }
+    if (!e) { toast(tr(redo === true ? 'No hay nada que rehacer.' : 'No hay nada que deshacer.'), null, null, true); return; }
     const [de, a] = redo === true ? [e.before, e.after] : [e.after, e.before];
     for (const k of Object.keys(a)) {
       if (k !== 'draws') { cfg[k] = clone(a[k]); continue; }
@@ -432,7 +446,7 @@
     undoing = true; try { save(); } finally { undoing = false; }
     applyCfg();
     const far = a.draws && !a.draws[cfg.symbol] && Object.keys(a.draws)[0];
-    if (far) toast(tr(redo === true ? 'Rehecho en {sym}.' : 'Deshecho en {sym}.', { sym: label(far) })); else hideToast();
+    if (far) toast(tr(redo === true ? 'Rehecho en {sym}.' : 'Deshecho en {sym}.', { sym: label(far) }), null, null, true); else hideToast();
   }
 
   // ---------- Estado ----------
@@ -470,6 +484,7 @@
     upColor: COL.up, downColor: COL.down, borderVisible: false, wickUpColor: COL.up, wickDownColor: COL.down,
   }, 0);
   const volS = chart.addSeries(LWC.HistogramSeries, { priceScaleId: 'vol', priceFormat: { type: 'volume' }, ...quiet }, 0);
+  const volMaS = chart.addSeries(LWC.LineSeries, { priceScaleId: 'vol', color: 'rgba(139,149,165,.7)', lineWidth: 1, ...quiet }, 0); // su media de 20 velas
   chart.priceScale('vol', 0).applyOptions({ scaleMargins: { top: 0.84, bottom: 0 } });
   const maS = cfg.ma.map((m, i) => chart.addSeries(LWC.LineSeries, { color: m.color, lineWidth: i === 2 ? 2 : 1, ...quiet }, 0));
 
@@ -485,8 +500,15 @@
   const levelLine = adxS.createPriceLine({ price: cfg.adx.level, color: COL.level, lineWidth: 1, lineStyle: LWC.LineStyle.Dashed, axisLabelVisible: false });
   chart.priceScale('sqz', 1).applyOptions({ scaleMargins: IND_MARGINS });
   chart.priceScale('right', 1).applyOptions({ scaleMargins: IND_MARGINS });
+  // En lugar de esos dos, el panel puede mostrar el RSI (de 0 a 100, con sus dos niveles) o el MACD.
+  const line1 = { lineWidth: 2, priceLineVisible: false, crosshairMarkerVisible: false };
+  const rsiS = chart.addSeries(LWC.LineSeries, { color: COL.rsi, ...line1, autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }) }, 1);
+  const rsiLines = [cfg.rsi.hi, cfg.rsi.lo].map((price) => rsiS.createPriceLine({ price, color: COL.level, lineWidth: 1, lineStyle: LWC.LineStyle.Dashed, axisLabelVisible: false }));
+  const macdH = chart.addSeries(LWC.HistogramSeries, { ...quiet }, 1);
+  const macdL = chart.addSeries(LWC.LineSeries, { color: COL.macd, ...line1 }, 1);
+  const macdS = chart.addSeries(LWC.LineSeries, { color: COL.signal, lineWidth: 1, ...quiet }, 1);
   const futS = chart.addSeries(LWC.LineSeries, { ...quiet, autoscaleInfoProvider: () => null }, 0); // solo horas, sin valores: el futuro
-  const SERIES = [candleS, volS, ...maS, sqzS, zeroS, adxS, diPS, diMS, futS];
+  const SERIES = [candleS, volS, volMaS, ...maS, sqzS, zeroS, adxS, diPS, diMS, rsiS, macdH, macdL, macdS, futS];
 
   let panes = chart.panes();
   const STRETCH = [3, 1.3]; // alto relativo de precio y de Squeeze + ADX
@@ -495,13 +517,14 @@
   const layPanes = () => panes.forEach((p, i) => p.setStretchFactor(stretch[i]));
   layPanes();
 
-  // Muestra u oculta el panel de Squeeze y ADX, según cfg.panel. La librería no oculta paneles, pero
+  // Muestra u oculta el panel de abajo, según cfg.panel, con las series de lo que muestra (cfg.osc). La librería no oculta paneles, pero
   // retira el que se queda sin series: ocultas, las suyas esperan en el de precio, donde no se pintan
   // ni cuentan para la escala. El panel que vuelve es nuevo: hay que darle otra vez alto y márgenes.
-  const IND_S = [sqzS, zeroS, adxS, diPS, diMS];
+  const OSC_S = { sqz: [sqzS, zeroS, adxS, diPS, diMS], rsi: [rsiS], macd: [macdH, macdL, macdS] }, IND_S = Object.values(OSC_S).flat();
+  const OSC = { sqz: 'Squeeze y ADX', rsi: 'RSI', macd: 'MACD' };
   function syncPanel() {
     const on = cfg.panel;
-    for (const s of IND_S) s.applyOptions({ visible: on && (cfg.adx.di || (s !== diPS && s !== diMS)) });
+    for (const s of IND_S) s.applyOptions({ visible: on && OSC_S[cfg.osc].includes(s) && (cfg.adx.di || (s !== diPS && s !== diMS)) });
     if (on === panes.length > 1) return;
     if (!on) stretch = panes.map((p) => p.getStretchFactor());
     for (const s of IND_S) s.moveToPane(on ? 1 : 0);
@@ -522,6 +545,23 @@
     chart.timeScale().setVisibleLogicalRange({ from: n + RIGHT_GAP - bars, to: n + RIGHT_GAP });
   }
 
+  // Botón » : vuelve a la última vela sin tocar el zoom. Sale cuando esa vela no se ve.
+  const lastBtn = $('lastBtn');
+  function syncLast(r) {
+    const off = !!r && D.t.length > 0 && r.to < D.t.length - 1;
+    if (lastBtn.hidden === off) lastBtn.hidden = !off;
+    lastColor(r);
+    if (off) lastBtn.style.right = `${chart.priceScale('right', 0).width() + 8}px`;
+  }
+  function goLast() {
+    const n = D.t.length, r = chart.timeScale().getVisibleLogicalRange();
+    if (!n || !r) return;
+    const w = r.to - r.from, to = n + Math.min(RIGHT_GAP, w * 0.1);
+    chart.priceScale('right', 0).setAutoScale(true); // con la escala movida a mano, podría quedar fuera de la vista
+    chart.timeScale().setVisibleLogicalRange({ from: to - w, to });
+  }
+  lastBtn.addEventListener('click', goLast);
+
   // ---------- Leyendas (una por panel) ----------
   function mk(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
   const LG = [0, 1].map(() => el.appendChild(mk('div', 'legend')));
@@ -529,6 +569,7 @@
     title: LG[0].appendChild(mk('b')),
     ohlc: LG[0].appendChild(mk('span')),
     chg: LG[0].appendChild(mk('span')),
+    vol: LG[0].appendChild(mk('span')),
     ma: cfg.ma.map(() => LG[0].appendChild(mk('span'))),
     sqzName: LG[1].appendChild(mk('span')),
     sqzVal: LG[1].appendChild(mk('span')),
@@ -536,9 +577,10 @@
     adxName: LG[1].appendChild(mk('span')),
     adxVal: LG[1].appendChild(mk('span', 'v')),
     di: LG[1].appendChild(mk('span')),
+    osc: [0, 1, 2, 3].map(() => LG[1].appendChild(mk('span'))), // RSI o MACD: nombre y valores
   };
   LG[1].classList.add('ind');
-  const eye = $('indBtn'); // el ojo: junto a la leyenda de Squeeze y ADX o, si están ocultos, abajo de la gráfica
+  const eye = $('indBtn'); // el ojo: junto a la leyenda del panel de abajo o, si está oculto, abajo de la gráfica
   function placeLegends() {
     const base = el.getBoundingClientRect().top;
     panes.forEach((p, i) => {
@@ -546,15 +588,31 @@
       if (!pe) return;
       const r = pe.getBoundingClientRect();
       LG[i].style.top = (r.top - base + 6) + 'px';
+      if (!i) lastBtn.style.top = (r.bottom - base - 44) + 'px';
       if (i === panes.length - 1) eye.style.top = (i ? r.top - base + 2 : r.bottom - base - eye.offsetHeight - 6) + 'px';
     });
   }
-  const ro = new ResizeObserver(placeLegends);
-  ro.observe(el);
+  // Las herramientas de dibujo van debajo de la leyenda del precio: en el teléfono, con números largos,
+  // ocupa cuatro o cinco renglones. Solo bajan (hasta cambiar de gráfica), para que no brinquen al
+  // pasar el cursor de una vela a otra.
+  let toolsDrop = 0;
+  function placeTools() {
+    const t = $('tools'), end = LG[0].offsetTop + LG[0].offsetHeight + 4 - (t.offsetTop - toolsDrop);
+    if (end > toolsDrop) t.style.marginTop = `${toolsDrop = end}px`;
+    // Si llegan hasta el ojo (pantalla baja o apaisada), él y su leyenda van al lado. Cuentan también ⚙
+    // y ✕, que salen al elegir un dibujo: así el ojo no cambia de sitio.
+    const more = getComputedStyle(t).display === 'grid' || !$('drawDel').hidden ? 0 : 2 * (t.firstElementChild.offsetHeight + 2);
+    const hit = t.offsetTop + t.offsetHeight + more > eye.offsetTop;
+    $('work').style.setProperty('--eye', `${hit ? t.offsetLeft + t.offsetWidth + 6 : 5}px`);
+  }
+  const ro = new ResizeObserver(() => { placeLegends(); placeTools(); });
+  ro.observe(el); ro.observe(LG[0]);
   { const pe = panes[0].getHTMLElement(); if (pe) ro.observe(pe); } // si el de abajo se mueve, aparece o se va, este cambia de alto
   el.addEventListener('pointerup', () => requestAnimationFrame(placeLegends));
 
   const fmt = (x, p) => (x === x && x !== undefined ? x.toLocaleString('en-US', { minimumFractionDigits: p, maximumFractionDigits: p }) : '—');
+
+  const compact = (x) => { const [k, u] = x >= 1e9 ? [1e9, 'B'] : x >= 1e6 ? [1e6, 'M'] : x >= 1e3 ? [1e3, 'K'] : [1, '']; const v = x / k; return (v >= 100 || (k === 1 && v % 1 === 0) ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)) + u; }; // 1.23K, 45.6M
 
   function drawLegend(i) {
     legendIdx = i;
@@ -567,12 +625,34 @@
     lg.ohlc.className = c >= D.o[i] ? 'up' : 'down';
     lg.chg.textContent = `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
     lg.chg.className = pct >= 0 ? 'up' : 'down';
+    // El volumen y cuántas veces es el promedio de las 20 velas anteriores. La vela en curso va a
+    // medias, así que de ella solo se dice el volumen.
+    const vol = D.v[i], avg = i > 0 && I.volMa ? I.volMa[i - 1] : NaN, going = i === n - 1 && Date.now() < addIv(cfg.interval, D.ms[i], 1);
+    lg.vol.hidden = !cfg.volume || !(vol > 0);
+    lg.vol.textContent = `Vol ${compact(vol)}${!going && avg > 0 ? ` ×${fmt(vol / avg, 1)}` : ''}`;
     cfg.ma.forEach((m, k) => {
       lg.ma[k].hidden = !m.on;
       if (!m.on) return;
       lg.ma[k].textContent = `${m.type} ${m.len}  ${fmt(I.ma[k] ? I.ma[k][i] : NaN, precision)}`;
       lg.ma[k].style.color = m.color;
     });
+
+    const osc = cfg.osc;
+    for (const e of [lg.sqzName, lg.sqzVal, lg.sqzState, lg.adxName, lg.adxVal]) e.hidden = osc !== 'sqz';
+    lg.di.hidden = osc !== 'sqz' || !cfg.adx.di;
+    lg.osc.forEach((e, k) => { e.hidden = osc === 'sqz' || (osc === 'rsi' && k > 1); });
+    const trend = (a, k) => (a[k] === a[k] && a[k - 1] === a[k - 1] ? (a[k] >= a[k - 1] ? ' ▲' : ' ▼') : '');
+    if (osc === 'rsi') {
+      lg.osc[0].textContent = `RSI ${cfg.rsi.len}`;
+      lg.osc[1].textContent = fmt(I.rsi.val[i], 2) + trend(I.rsi.val, i); lg.osc[1].style.color = COL.rsi;
+      return;
+    }
+    if (osc === 'macd') {
+      const m = I.macd;
+      lg.osc[0].textContent = `MACD ${cfg.macd.fast}/${cfg.macd.slow}/${cfg.macd.sig}`;
+      [[m.line, COL.macd], [m.signal, COL.signal], [m.hist, m.hist[i] === m.hist[i] ? COL.sqz[Ind.squeezePhase(m.hist, i)] : '']].forEach(([a, col], k) => { lg.osc[k + 1].textContent = fmt(a[i], sqzPrecision); lg.osc[k + 1].style.color = col; });
+      return;
+    }
 
     const s = cfg.sqz, v = I.sqz.val[i];
     lg.sqzName.textContent = `Squeeze Momentum ${s.bbLen}/${s.bbMult}/${s.kcLen}/${s.kcMult}`;
@@ -582,10 +662,9 @@
     lg.sqzState.textContent = STATE_TXT[st] ? `● ${tr(STATE_TXT[st])}` : '';
     lg.sqzState.style.color = COL.state[st] || '';
 
-    const a = I.adx.adx[i], ap = i > 0 ? I.adx.adx[i - 1] : NaN;
+    const a = I.adx.adx[i];
     lg.adxName.textContent = cfg.adx.mode === 'sma' ? `ADX and DI ${cfg.adx.len}` : `ADX ${cfg.adx.len}/${cfg.adx.smooth}`;
-    lg.adxVal.textContent = `${fmt(a, 2)}${a === a && ap === ap ? (a >= ap ? ' ▲' : ' ▼') : ''}`;
-    lg.di.hidden = !cfg.adx.di;
+    lg.adxVal.textContent = fmt(a, 2) + trend(I.adx.adx, i);
     lg.di.textContent = `+DI ${fmt(I.adx.plus[i], 2)}  −DI ${fmt(I.adx.minus[i], 2)}`;
   }
 
@@ -612,11 +691,15 @@
 
   // ---------- Cálculo y pintado ----------
   const adxOpt = () => ({ len: cfg.adx.len, smooth: cfg.adx.smooth, mode: cfg.adx.mode });
-  const indKey = () => JSON.stringify([gen, D.ms.length, D.ms[0], cfg.ma, cfg.sqz, cfg.adx]); // con qué se calculó I
+  const indKey = () => JSON.stringify([gen, D.ms.length, D.ms[0], cfg.ma, cfg.osc, cfg.sqz, cfg.adx, cfg.rsi, cfg.macd, cfg.volume]); // con qué se calculó I
   function compute() {
     I.ma = cfg.ma.map((m) => (m.on ? (m.type === 'SMA' ? Ind.sma : Ind.ema)(D.c, m.len) : null));
-    I.sqz = Ind.squeeze(D.h, D.l, D.c, cfg.sqz);
-    I.adx = Ind.adx(D.h, D.l, D.c, adxOpt());
+    I.volMa = cfg.volume ? Ind.sma(D.v, 20) : null;
+    const on = cfg.osc; // del panel de abajo, solo lo que muestra
+    I.sqz = on === 'sqz' ? Ind.squeeze(D.h, D.l, D.c, cfg.sqz) : null;
+    I.adx = on === 'sqz' ? Ind.adx(D.h, D.l, D.c, adxOpt()) : null;
+    I.rsi = on === 'rsi' ? Ind.rsi(D.c, cfg.rsi.len) : null;
+    I.macd = on === 'macd' ? Ind.macd(D.c, cfg.macd) : null;
     I.key = indKey();
   }
   // Un tick solo mueve la última vela: se rehace esa posición y no toda la historia (en un teléfono
@@ -624,8 +707,10 @@
   function computeTail() {
     const ok = I.key === indKey()
       && cfg.ma.every((m, k) => !m.on || (m.type === 'SMA' ? Ind.smaLast : Ind.emaLast)(D.c, m.len, I.ma[k]))
-      && Ind.squeezeLast(D.h, D.l, D.c, cfg.sqz, I.sqz)
-      && Ind.adxLast(D.h, D.l, D.c, adxOpt(), I.adx);
+      && (!cfg.volume || Ind.smaLast(D.v, 20, I.volMa))
+      && (cfg.osc !== 'sqz' || (Ind.squeezeLast(D.h, D.l, D.c, cfg.sqz, I.sqz) && Ind.adxLast(D.h, D.l, D.c, adxOpt(), I.adx)))
+      && (cfg.osc !== 'rsi' || Ind.rsiLast(D.c, cfg.rsi.len, I.rsi))
+      && (cfg.osc !== 'macd' || Ind.macdLast(D.c, cfg.macd, I.macd));
     if (!ok) compute();
   }
   const P = { // un punto de cada serie para la vela i (null = sin valor todavía)
@@ -634,13 +719,19 @@
     line: (arr) => (i) => (arr && arr[i] === arr[i] ? { time: D.t[i], value: arr[i] } : null),
     sqz: (i) => (I.sqz.val[i] === I.sqz.val[i] ? { time: D.t[i], value: I.sqz.val[i], color: COL.sqz[Ind.squeezePhase(I.sqz.val, i)] } : null),
     zero: (i) => (I.sqz.state[i] > -2 ? { time: D.t[i], value: 0, color: COL.state[I.sqz.state[i]] } : null),
+    volMa: (i) => (I.volMa && I.volMa[i] > 0 ? { time: D.t[i], value: I.volMa[i] } : null),
+    hist: (i) => (I.macd.hist[i] === I.macd.hist[i] ? { time: D.t[i], value: I.macd.hist[i], color: COL.sqz[Ind.squeezePhase(I.macd.hist, i)] } : null),
   };
-  function plan() { // [serie, generador de puntos]
+  // [serie, generador de puntos]. Las del panel de abajo que no se ven quedan vacías: con las horas de
+  // otro símbolo adentro, aun ocultas, correrían el eje.
+  function plan() {
+    const none = () => null, on = cfg.osc;
     return [
-      [candleS, P.candle], [volS, P.vol],
+      [candleS, P.candle], [volS, P.vol], [volMaS, P.volMa],
       ...maS.map((s, k) => [s, P.line(I.ma[k])]),
-      [sqzS, P.sqz], [zeroS, P.zero],
-      [adxS, P.line(I.adx.adx)], [diPS, P.line(I.adx.plus)], [diMS, P.line(I.adx.minus)],
+      ...(on === 'sqz' ? [[sqzS, P.sqz], [zeroS, P.zero], [adxS, P.line(I.adx.adx)], [diPS, P.line(I.adx.plus)], [diMS, P.line(I.adx.minus)]] : OSC_S.sqz.map((s) => [s, none])),
+      [rsiS, on === 'rsi' ? P.line(I.rsi.val) : none],
+      ...(on === 'macd' ? [[macdH, P.hist], [macdL, P.line(I.macd.line)], [macdS, P.line(I.macd.signal)]] : OSC_S.macd.map((s) => [s, none])),
     ];
   }
   function renderAll() {
@@ -665,7 +756,15 @@
   }
   const label = (id) => (id[0] === '$' ? id.slice(1) : id);
   function setTitle() { document.title = `${D.c.length ? fmt(D.c[D.c.length - 1], precision) + ' ' : ''}${label(cfg.symbol)} · Velas`; }
-  function afterRender() { drawLegend(legendTarget()); setTitle(); }
+  function afterRender() { drawLegend(legendTarget()); setTitle(); lastColor(); }
+  // Con velas huecas, la etiqueta del precio saldría sin color: se le da el de su vela, que es la
+  // última que se ve (r: el rango a la vista).
+  let lastCol = '';
+  function lastColor(r) {
+    r = r || chart.timeScale().getVisibleLogicalRange();
+    const n = Math.min(D.c.length - 1, r ? Math.floor(r.to) : Infinity), col = cfg.hollow && n >= 0 ? (D.c[n] >= D.o[n] ? COL.up : COL.down) : '';
+    if (col !== lastCol) candleS.applyOptions({ priceLineColor: lastCol = col });
+  }
 
   // Los ticks llegan cada 1–2 s; se agrupan y, con la pestaña oculta, solo se actualiza el título.
   let flushTimer = 0, pendingFull = false;
@@ -793,16 +892,16 @@
     candleS.applyOptions({ priceFormat: pf });
     maS.forEach((s) => s.applyOptions({ priceFormat: pf }));
   }
-  function fitSqzPrecision() { // tres cifras significativas del momentum reciente, nunca menos que el precio
-    const v = I.sqz.val;
+  function fitSqzPrecision() { // tres cifras significativas del momentum (o del MACD) reciente, nunca menos que el precio
+    const v = cfg.osc === 'sqz' ? I.sqz.val : cfg.osc === 'macd' ? I.macd.line : null;
+    if (!v) return;
     let m = 0;
     for (let i = Math.max(0, v.length - 300); i < v.length; i++) if (Math.abs(v[i]) > m) m = Math.abs(v[i]);
     const p = Math.min(10, Math.max(precision, m > 0 ? 2 - Math.floor(Math.log10(m)) : 0));
     if (p === sqzPrecision) return;
     sqzPrecision = p;
     const pf = { type: 'price', precision: p, minMove: +(10 ** -p).toFixed(p) };
-    sqzS.applyOptions({ priceFormat: pf });
-    zeroS.applyOptions({ priceFormat: pf });
+    for (const s of [sqzS, zeroS, macdH, macdL, macdS]) s.applyOptions({ priceFormat: pf });
   }
 
   // → true si quedó en pantalla; false si el símbolo no existe (o llegó tarde); null si falló la red.
@@ -838,11 +937,12 @@
   // Lo que hay en D pasa a la gráfica: otro símbolo, otra temporalidad u otra pestaña.
   function present() {
     gen++; moreBusy = null; legendIdx = -1; futN = FUT_MIN;
+    toolsDrop = 0; $('tools').style.marginTop = '';
     closeText(false);
     tool = draft = sel = hov = press = grab = cfgFor = null; syncTools(); // lo que se estuviera dibujando era de otra gráfica
     applyPrecision();
     chart.applyOptions({ timeScale: { timeVisible: ivMs(cfg.interval) < 864e5 } });
-    renderAll();
+    renderAll(); placeTools();
   }
 
   // Abre un símbolo escrito a mano. Tantea en orden: Binance al contado (tal cual y con USDT), la
@@ -962,6 +1062,7 @@
   }
   chart.timeScale().subscribeVisibleLogicalRangeChange((r) => {
     lastPan = performance.now();
+    syncLast(r);
     if (r && D.t.length && futN < FUT_MAX && r.to > D.t.length + futN - 100) { futN = Math.min(FUT_MAX, Math.ceil(r.to) - D.t.length + 400); setFuture(); }
     if (!r || r.from > 40 || moreBusy || noMore || D.t.length >= MAX_BARS || !D.t.length || Date.now() < moreAfter) return;
     loadMore();
@@ -1106,7 +1207,7 @@
     s.onmessage = (ev) => {
       lastMsg = dataAt = Date.now();
       let k;
-      try { k = JSON.parse(ev.data).k; } catch { return; }
+      try { const m = JSON.parse(ev.data), off = m.E - Date.now(); k = m.k; if (off === off) skew = Math.abs(off) > 2000 ? off : 0; } catch { return; }
       if (k && k.s === raw && k.i === base) { if (base === cfg.interval) onKline(k); else onBaseKline(k, base); }
     };
     s.onclose = () => {
@@ -1329,6 +1430,7 @@
     if (typing || e.ctrlKey || e.metaKey) return;
     if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); removeSel(); return; }
     if (e.altKey && /^[1-9]$/.test(e.key)) { e.preventDefault(); showTab(e.key === '9' ? cfg.tabs.length - 1 : e.key - 1); return; }
+    if (e.key === 'End') { e.preventDefault(); goLast(); return; }
     if (!/^[a-zA-Z]$/.test(e.key)) return;
     if (e.altKey && /^[nw]$/i.test(e.key)) {
       e.preventDefault();
@@ -2006,20 +2108,34 @@
     const gain = (p) => (long ? p - e : e - p); // por unidad, a ese precio
     return { long, e, qty, loss, rr: risk ? Math.abs(d.p2 - e) / risk : 0, gain, pctAt: (p) => gain(p) / e * 100, amtAt: (p) => gain(p) * qty };
   }
-  // Qué pasó desde la vela siguiente a la entrada hasta el final de la posición (o hasta ahora):
-  // la primera vela que toca el objetivo o el stop la cierra. Si una misma vela toca los dos, no se
-  // sabe cuál fue primero.
+  // Qué pasó con la posición hasta su final (o hasta ahora). Primero, en qué vela entró (in): aquella
+  // donde se puso, si el precio pasó por la entrada, o la primera que la toque después; mientras tanto
+  // no hay posición. Luego, la primera vela que toca el objetivo o el stop la cierra. Si una misma vela
+  // toca los dos, no se sabe cuál fue primero.
   function posOutcome(d) {
-    const n = D.ms.length, long = d.k === 'long', i1 = logicalOf(d.t1), i2 = logicalOf(d.t2);
+    const n = D.ms.length, long = d.k === 'long', e = d.p1, i1 = logicalOf(d.t1), i2 = logicalOf(d.t2);
     if (i1 > n - 1) return null; // empieza en el futuro
     const end = Math.min(i2, n - 1);
-    for (let i = Math.max(0, i1 + 1); i <= end; i++) {
-      const tp = long ? D.h[i] >= d.p2 : D.l[i] <= d.p2, sl = long ? D.l[i] <= d.sl : D.h[i] >= d.sl;
-      if (tp && sl) return { k: 'both', i, p: d.sl };
-      if (tp) return { k: 'tp', i, p: d.p2 };
-      if (sl) return { k: 'sl', i, p: d.sl };
+    let j = i1; // de una vela anterior a la historia cargada no se sabe: se da por entrada
+    if (i1 >= 0 && !(D.l[i1] <= e && D.h[i1] >= e)) {
+      for (j = i1 + 1; j <= end; j++) if ((D.l[j] <= e && D.h[j] >= e) || (D.c[j - 1] - e) * (D.o[j] - e) < 0) break; // la toca, o la salta con un hueco
+      if (j > end) return { k: 'none', i: end, late: i2 <= n - 1 };
     }
-    return { k: i2 > n - 1 ? 'open' : 'end', i: end, p: D.c[end] };
+    for (let i = Math.max(0, j === i1 ? j + 1 : j); i <= end; i++) {
+      let tp = long ? D.h[i] >= d.p2 : D.l[i] <= d.p2, sl = long ? D.l[i] <= d.sl : D.h[i] >= d.sl;
+      // La vela en que entra: lo que queda del lado de donde venía el precio pudo tocarse antes de
+      // entrar, así que solo cuenta si la vela cerró más allá. Si abrió saltándose la entrada, toda
+      // ella vino después.
+      if (i === j && j > i1 && !((D.c[i - 1] - e) * (D.o[i] - e) < 0)) {
+        const from = Math.sign(D.o[i] - e) || Math.sign(D.c[i - 1] - e);
+        if (Math.sign(d.p2 - e) === from) tp = tp && (long ? D.c[i] >= d.p2 : D.c[i] <= d.p2);
+        if (Math.sign(d.sl - e) === from) sl = sl && (long ? D.c[i] <= d.sl : D.c[i] >= d.sl);
+      }
+      if (tp && sl) return { k: 'both', i, p: d.sl, in: j };
+      if (tp) return { k: 'tp', i, p: d.p2, in: j };
+      if (sl) return { k: 'sl', i, p: d.sl, in: j };
+    }
+    return { k: i2 > n - 1 ? 'open' : 'end', i: end, p: D.c[end], in: j };
   }
   function posGeom(d, g, h) {
     const ys = candleS.priceToCoordinate(d.sl);
@@ -2039,13 +2155,15 @@
     const cx = (g.xa + g.xb) / 2, tpUp = g.yt < g.ye;
     const lines = [`${tr(c.long ? 'Largo' : 'Corto')} · R/R ${fmt(c.rr, 2)}`, tr('Cant. {q} · {v}', { q: qtyTxt(c.qty), v: fmt(c.qty * c.e, 2) }) + (c.qty * c.e > d.acct * 1.005 ? ` (×${fmt(c.qty * c.e / d.acct, 1)})` : '')];
     const fg = ['#c9d1dc', '#8b95a5'];
-    if (out) {
+    if (out && out.k === 'none') { lines.push(tr(out.late ? 'No entró' : 'Sin entrar todavía')); fg.push('#8b95a5'); }
+    else if (out) {
       const pc = c.pctAt(out.p), am = c.amtAt(out.p);
       lines.push(out.k === 'tp' ? tr('Objetivo alcanzado · {p}', { p: pct(pc) }) : out.k === 'sl' ? tr('Stop tocado · {p}', { p: pct(pc) })
         : out.k === 'both' ? tr('Objetivo y stop en la misma vela') : `${tr(out.k === 'open' ? 'Abierta' : 'Terminó sin tocar')} · ${pct(pc)} · ${money(am)}`);
       fg.push(out.k === 'both' ? '#c9d1dc' : pc >= 0 ? COL.up : COL.down);
       const xo = chart.timeScale().logicalToCoordinate(out.i), yo = candleS.priceToCoordinate(out.p);
-      if (out.i > logicalOf(d.t1) && xo !== null && yo !== null) g.path = { x: xo, y: yo, col: fg[2] };
+      const xi = out.in > logicalOf(d.t1) ? chart.timeScale().logicalToCoordinate(out.in) : g.xa; // el trazo sale de donde entró
+      if (out.i > logicalOf(d.t1) && xo !== null && yo !== null && xi !== null) g.path = { x0: xi, x: xo, y: yo, col: fg[2] };
     }
     g.boxes = [
       box([tr('Objetivo {p} · {pct} · {amt}', { p: fmt(d.p2, precision), pct: pct(c.pctAt(d.p2)), amt: money(c.amtAt(d.p2)) })], cx, (bh) => (tpUp ? g.yt - bh - 4 : g.yt + 4), COL.up, ['#0d1117']),
@@ -2164,7 +2282,7 @@
     ctx.beginPath(); ctx.moveTo(g.xa, y); ctx.lineTo(g.xb, y); ctx.stroke();
     if (g.path) { // de la entrada a donde salió (o a como va)
       ctx.strokeStyle = g.path.col; ctx.setLineDash([4, 3]);
-      ctx.beginPath(); ctx.moveTo(g.xa, g.ye); ctx.lineTo(g.path.x, g.path.y); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(g.path.x0, g.ye); ctx.lineTo(g.path.x, g.path.y); ctx.stroke();
       ctx.setLineDash([]);
     }
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -2204,7 +2322,7 @@
       ctx.setLineDash([]);
     },
     rule(ctx, d, g) {
-      const col = g.up ? '#26a69a' : '#ef5350', mx = (g.x1 + g.x2) / 2, my = (g.y1 + g.y2) / 2, B = g.box;
+      const col = g.up ? COL.up : COL.down, mx = (g.x1 + g.x2) / 2, my = (g.y1 + g.y2) / 2, B = g.box;
       ctx.fillStyle = rgba(col, 0.13); ctx.fillRect(g.xa, g.ya, g.xb - g.xa, g.yb - g.ya);
       ctx.lineWidth = 1; ctx.strokeStyle = col;
       arrow(ctx, crisp(mx, 1), g.y1, crisp(mx, 1), g.y2); arrow(ctx, g.x1, crisp(my, 1), g.x2, crisp(my, 1));
@@ -2247,6 +2365,28 @@
     hitTest: (x, y) => (!tool && hit(x, y, 'mouse') ? { cursorStyle: 'pointer', externalId: 'dibujo', zOrder: 'top' } : null),
   });
   const redraw = () => { if (askPaint) askPaint(); };
+
+  // ---- Cuánto falta para que cierre la vela ----
+  // Bajo la etiqueta del precio, en el eje. Solo cripto: opera sin parar y cada vela cierra a su hora;
+  // la bolsa corta la última del día y tiene festivos. La hora es la de Binance (viene en cada mensaje)
+  // si el reloj del equipo está corrido más de dos segundos.
+  let skew = 0;
+  function closesIn() { // → '03:21', '2:03:21', '3d 04h' o '' si no aplica
+    const n = D.ms.length;
+    if (!cfg.count || !n || !marketOf(cfg.symbol).ws) return '';
+    const s = Math.max(0, Math.ceil((addIv(cfg.interval, D.ms[n - 1], 1) - Date.now() - skew) / 1000)), two = (x) => String(x).padStart(2, '0');
+    const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+    return d ? `${d}d ${two(h)}h` : h ? `${h}:${two(m)}:${two(s % 60)}` : `${two(m)}:${two(s % 60)}`;
+  }
+  const countViews = [{
+    coordinate: () => { const n = D.c.length, y = n ? candleS.priceToCoordinate(D.c[n - 1]) : null; return y === null ? -100 : y + 17; }, // justo debajo de la etiqueta del precio
+    text: closesIn,
+    textColor: () => '#0d1117',
+    backColor: () => { const n = D.c.length - 1; return n >= 0 && D.c[n] >= D.o[n] ? COL.up : COL.down; },
+    visible: () => lastBtn.hidden && !!closesIn(), tickVisible: () => false, // mirando la historia no: la etiqueta de arriba es la de otra vela
+  }];
+  candleS.attachPrimitive({ updateAllViews: () => {}, priceAxisViews: () => countViews });
+  setInterval(() => { if (!document.hidden && closesIn()) redraw(); }, 1000);
 
   function paneCell() { const pe = panes[0].getHTMLElement(); return pe && (pe.cells ? pe.cells[1] : pe); } // el panel de precio, sin su eje
   function at(e, loose) { // el puntero dentro del panel de precio; null si cae fuera (salvo loose)
@@ -2447,7 +2587,7 @@
   });
   // En captura: se decide antes de que la librería vea el gesto.
   el.addEventListener('pointerdown', (e) => {
-    if (!e.isPrimary || e.button !== 0 || !D.ms.length) return;
+    if (!e.isPrimary || e.button !== 0 || !D.ms.length || e.target === lastBtn) return;
     closeText(true);
     const p = at(e);
     if (!p) return;
@@ -2540,16 +2680,28 @@
     }
     cfgEl.querySelector('[data-k="sqz.bbMult"]').disabled = cfg.sqz.lazyBear;
   }
+  function applyLook() { // colores de subida y bajada, y velas huecas
+    const { up, down, sqz, macd, signal } = LOOKS[cfg.look], hollow = cfg.hollow;
+    Object.assign(COL, { up, down, sqz, macd, signal, volUp: rgba(up, 0.28), volDown: rgba(down, 0.28), diPlus: up, diMinus: down });
+    document.documentElement.style.setProperty('--up', up); document.documentElement.style.setProperty('--down', down);
+    candleS.applyOptions({ upColor: hollow ? 'rgba(0, 0, 0, 0)' : up, downColor: down, wickUpColor: up, wickDownColor: down, borderVisible: hollow, borderUpColor: up, borderDownColor: down });
+    diPS.applyOptions({ color: up }); diMS.applyOptions({ color: down });
+    macdL.applyOptions({ color: macd }); macdS.applyOptions({ color: signal });
+  }
   function applyCfg() {
     cfg.ma.forEach((m, i) => maS[i].applyOptions({ visible: m.on, color: m.color }));
-    volS.applyOptions({ visible: cfg.volume });
+    applyLook();
+    volS.applyOptions({ visible: cfg.volume }); volMaS.applyOptions({ visible: cfg.volume });
     syncPanel();
     LG[1].hidden = !cfg.panel;
     eye.classList.toggle('off', !cfg.panel);
-    eye.title = tr(cfg.panel ? 'Ocultar Squeeze y ADX' : 'Mostrar Squeeze y ADX');
+    eye.title = tr(cfg.panel ? 'Ocultar {x}' : 'Mostrar {x}', { x: tr(OSC[cfg.osc]) });
+    eye.lastElementChild.textContent = cfg.osc === 'sqz' ? 'Squeeze · ADX' : OSC[cfg.osc];
+    for (const e of cfgEl.querySelectorAll('[data-osc]')) e.hidden = e.dataset.osc !== cfg.osc; // los ajustes de lo que muestra el panel
     eye.setAttribute('aria-label', eye.title);
     eye.setAttribute('aria-expanded', cfg.panel);
     levelLine.applyOptions({ price: cfg.adx.level });
+    rsiLines[0].applyOptions({ price: cfg.rsi.hi }); rsiLines[1].applyOptions({ price: cfg.rsi.lo });
     chart.priceScale('right', 0).applyOptions({ mode: cfg.log ? LWC.PriceScaleMode.Logarithmic : LWC.PriceScaleMode.Normal });
     syncForm(); syncBar();
     legendIdx = -1;
@@ -2568,6 +2720,7 @@
       if (!(v >= lo && v <= hi)) return;               // a medio escribir o fuera de rango
       o[k] = f.step === '1' ? Math.round(v) : v;
     } else o[k] = f.value;
+    if (k === 'osc') cfg.panel = true; // quien elige qué ver abajo, lo quiere ver
     clearTimeout(cfgTimer);
     cfgTimer = setTimeout(() => { save(); applyCfg(); }, f.type === 'number' || f.type === 'color' ? 250 : 0);
   });
@@ -2644,7 +2797,7 @@
     $('nuevaNo').onclick = () => { $('nueva').hidden = true; sessionStorage.setItem('velas.nueva.no', '1'); };
   }
   window.velas = {
-    chart, series: { candle: candleS, sqz: sqzS, adx: adxS }, get data() { return D; }, get cfg() { return cfg; }, get ind() { return I; },
+    chart, series: { candle: candleS, sqz: sqzS, adx: adxS, rsi: rsiS, macd: macdL }, closesIn, get data() { return D; }, get cfg() { return cfg; }, get ind() { return I; },
     draw: { geom, get tool() { return tool; }, get sel() { return sel; }, get editing() { return editing; }, get list() { return drawsOf(cfg.symbol); } },
     tabs: { show: showTab, open: openTab, close: closeTab, has: (i) => snaps.has(cfg.tabs[i]) }, future: futAt, undo,
   };

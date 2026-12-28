@@ -36,7 +36,7 @@ const tools = (b) => ({
   st: () => b.eval(`({ s: velas.cfg.symbol, tabs: velas.cfg.tabs.length, sym: document.getElementById('sym').value, focus: document.activeElement.id, toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent, n: velas.data.ms.length })`),
   async until(fn, ms = 6000) { for (let t = 0; t < ms; t += 100) { const v = await fn(); if (v) return v; await b.sleep(100); } return false; },
   opened(id, ms) { return this.until(() => b.eval(`velas.cfg.symbol === ${J(id)} && velas.data.ms.length > 10 && document.getElementById('status').textContent !== 'cargando'`), ms); },
-  async reset() { await b.key('Escape', 'Escape', 27); await b.eval(`document.getElementById('toast').hidden = true; velas.tabs.open('BTCUSDT'); while (velas.cfg.tabs.length > 1) velas.tabs.close(0)`); await this.opened('BTCUSDT'); },
+  async reset() { await b.key('Escape', 'Escape', 27); await b.eval(`velas.tabs.open('BTCUSDT'); while (velas.cfg.tabs.length > 1) velas.tabs.close(0); document.getElementById('toast').hidden = true`); await this.opened('BTCUSDT'); },
 });
 
 // ---------- Escritorio: mouse y teclado ----------
