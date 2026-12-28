@@ -39,6 +39,35 @@ async function ventanas() { // la otra ventana es un marco con la misma app y el
     ok('   dos cambios seguidos, uno en cada una: quedan los dos', J(r) === '[3,3,3]' && l.every((x) => x === 'BTCUSDT,ETHUSDT'), J([r, l]));
     await b.eval(`velas.undo()`); r = await both();
     ok('   deshacer aquí devuelve lo de aquí, no lo de la otra', J(r) === '[3,3,3]' && (await b.eval(`velas.cfg.lists[0].items.length`)) === 3, J(r));
+
+    const W = (k) => (k ? 'F.contentWindow' : 'window'), listas = () => b.eval(`[velas, F.contentWindow.velas].map((v) => v.cfg.lists.map((l) => l.name + ':' + l.items.join()).join('|'))`);
+    const quitar = (k, s) => b.eval(`${W(k)}.document.querySelector('#lists .it[data-s="${s}"] [data-act="rm"]').click()`), espera = () => b.sleep(350);
+    const aviso = () => b.eval(`toast.hidden ? '' : toast.firstChild.textContent`);
+    // Tras recibir un cambio de la otra, lo siguiente que se cambia aquí se deshace bien.
+    await quitar(1, 'ETHUSDT'); await espera(); await b.sleep(400); await quitar(0, 'SOLUSDT'); const av = await aviso(); await b.eval(`toast.querySelector('button').click()`); await espera();
+    let li = await listas();
+    ok('   lo cambiado después de recibir algo de la otra también se deshace', av === 'SOL salió de la lista.' && li.every((x) => x === 'Cripto:BTCUSDT,SOLUSDT|Otra:$AAPL') && (await both())[0] === 3, J([av, li]));
+    // Deshacer la lista no se lleva lo que la otra agregó entretanto.
+    await quitar(0, 'BTCUSDT'); await espera(); await b.eval(`F.contentWindow.velas.tabs.open('LTCUSDT')`); await b.sleep(500); await b.eval(`F.contentWindow.document.getElementById('fav').click()`); await espera(); await quitar(1, '$AAPL'); await espera();
+    await b.eval(`velas.undo()`); await espera(); li = await listas();
+    ok('   deshacer la lista conserva lo que la otra ventana puso y quitó después', li[0] === li[1] && li[0].includes('BTCUSDT') && li[0].includes('LTCUSDT') && !li[0].includes('AAPL'), J(li));
+    // Con algo a medio dibujar se espera; al terminar, lo que se ve en la lista es lo que hay.
+    const y = await b.eval(`(() => { const r = velas.chart.panes()[0].getHTMLElement().cells[1].getBoundingClientRect(); return { x: r.right - 90, y: r.top + 250 }; })()`);
+    await b.eval(`F.style.width = '500px'`); await b.click('#tools [data-tool="line"]').catch(() => 0); await b.eval(`document.querySelector('#tools [data-tool="line"]').click()`); if (await b.eval(`velas.draw.tool`) !== 'line') await b.eval(`document.querySelector('#tools [data-tool="line"]').click()`);
+    await b.click(y); await quitar(1, 'SOLUSDT'); await b.click({ x: y.x - 60, y: y.y + 40 }); await espera();
+    const vista = await b.eval(`[...document.querySelectorAll('#lists .it')].map((e) => e.dataset.s).join() + ' | ' + velas.cfg.lists.flatMap((l) => l.items).join()`), [v1, v2] = vista.split(' | ');
+    ok('   lo que llega con un dibujo a medias se pinta al terminar', v1 === v2 && !v1.includes('SOLUSDT') && (await both())[0] === 4, vista);
+    // Una ventana con la versión anterior escribe todo lo suyo, sin lo que no conoce.
+    await b.eval(`velas.cfg.look = 'cvd'; logBtn.click()`); await espera();
+    await b.eval(`(() => { const c = JSON.parse(localStorage.getItem('velas.cfg.v1')); for (const k of ['osc', 'look', 'hollow', 'rsi', 'macd', 'count']) delete c[k]; c.v = 2; c.draws = { ETHUSDT: [${J(L(3000))}] }; c.lists[0].items.push('ADAUSDT'); const f = document.createElement('iframe'); f.src = location.origin + '/icon.svg'; f.onload = () => { f.contentWindow.localStorage.setItem('velas.cfg.v1', JSON.stringify(c)); }; document.body.append(f); })()`); await b.sleep(900);
+    const v = await b.eval(`(() => { const c = JSON.parse(localStorage.getItem('velas.cfg.v1')); return { aqui: [velas.cfg.draws.BTCUSDT.length, velas.cfg.draws.ETHUSDT.length, velas.cfg.look], disco: [(c.draws.BTCUSDT || []).length, (c.draws.ETHUSDT || []).length, c.look, c.v], ada: velas.cfg.lists[0].items.includes('ADAUSDT') }; })()`);
+    ok('   una ventana con la versión anterior no se lleva dibujos ni ajustes, ni en el disco', J(v) === J({ aqui: [4, 1, 'cvd'], disco: [4, 1, 'cvd', 3], ada: true }), J(v));
+    const antes = await b.eval(`JSON.stringify(velas.cfg.draws)`); await b.eval(`logBtn.click()`); await b.eval(`velas.undo()`); const tras = await b.eval(`velas.cfg.draws.ETHUSDT ? velas.cfg.draws.ETHUSDT.length : 0`);
+    ok('   y deshacer no se lleva lo que trajo ella', tras === 1, J([antes.length, tras]));
+    // Memoria llena aquí y la otra sí guarda: lo dibujado no desaparece de la pantalla.
+    await b.eval(`window.S0 = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new DOMException('lleno', 'QuotaExceededError'); }`); const n0 = (await both())[0];
+    await b.eval(poner('window', mid * 0.99)); await b.eval(`F.contentWindow.document.querySelector('#ivs [data-iv="4h"]').click()`); await b.sleep(600);
+    ok('   memoria llena: lo que la otra guarda no borra lo que aquí no se pudo guardar', (await b.eval(`velas.cfg.draws.BTCUSDT.length`)) === n0 + 1, J([n0, await both()])); await b.eval(`Storage.prototype.setItem = window.S0`);
     ok('   sin errores', !b.errors().length, J(b.errors()));
   } finally { await b.close(); }
 }
@@ -65,6 +94,8 @@ async function deshacer() {
     ok('quitar de la lista ofrece deshacer', await items() !== l0 && await aviso() === 'ETH salió de la lista.|Deshacer', await aviso());
     await b.click('#toast button');
     ok('   y vuelve a su lugar', await items() === l0, await items());
+    await b.eval(`document.querySelector('#lists .it[data-s="ETHUSDT"] [data-act="rm"]').click(); document.querySelector('#lists .it[data-s="SOLUSDT"] [data-act="rm"]').click()`); await b.click('#toast button');
+    ok('   quitar dos seguidos: «Deshacer» devuelve el que dice', await items() === l0.replace('ETHUSDT,', '') && (await Z(b), await items()) === l0, await items());
     await b.eval(`(() => { const x = document.querySelectorAll('#lists .sec')[1].querySelector('[data-act="del"]'); x.click(); x.click(); })()`);
     ok('borrar una sección también', await items() !== l0 && (await Z(b), await items()) === l0, await items());
     await b.click('#tabAdd'); await b.sleep(400); await b.eval(`document.querySelector('#ivs [data-iv="1h"]').click()`); await b.sleep(400);
@@ -78,6 +109,17 @@ async function deshacer() {
     await b.eval(`resetBtn.click()`);
     const f = await b.eval(`[velas.cfg.ma[0].len, velas.cfg.volume]`); await b.click('#toast button');
     ok('Restablecer se puede deshacer', J(f) === '[10,true]' && J(await b.eval(`[velas.cfg.ma[0].len, velas.cfg.volume]`)) === '[33,false]', J([f, await b.eval(`[velas.cfg.ma[0].len, velas.cfg.volume]`)]));
+    // Restablecer sin nada que cambiar: el aviso no ofrece deshacer (desharía otra cosa).
+    await b.eval(`resetBtn.click()`); await b.sleep(750); await b.eval(`resetBtn.click()`);
+    ok('   y sin nada que restablecer, no ofrece deshacer', await aviso() === 'Ajustes de fábrica.|', await aviso()); await Z(b);
+    // El botón del aviso deshace aunque ya se haya armado otra herramienta.
+    await b.eval(`velas.tabs.show(0)`); await b.sleep(400); await b.eval(`viewBtn.click()`); await b.sleep(200);
+    const p2 = await b.eval(`(() => { const g = velas.draw.geom(velas.draw.list[0]), r = velas.chart.panes()[0].getHTMLElement().cells[1].getBoundingClientRect(); return { x: r.left + (g.x1 + g.x2) / 2, y: r.top + (g.y1 + g.y2) / 2 }; })()`);
+    await b.click(p2); await b.key('Delete', 'Delete', 46); await b.click('#tools [data-tool="rect"]'); await b.click('#toast button');
+    ok('el botón deshace aunque haya otra herramienta armada', await draws() === d0 && await b.eval(`velas.draw.tool`) === null, await draws());
+    // Un dibujo que se ve solo en algunas temporalidades no cuenta como cambiado.
+    await b.eval(`velas.cfg.names['$ZZZ'] = 'Zeta S.A.'; velas.cfg.lists[1].items.push('$ZZZ')`); await b.eval(`document.querySelector('[data-act="ren"]').click()`); await b.key('Escape', 'Escape', 27); await b.eval(`document.querySelector('#lists .it[data-s="$ZZZ"] [data-act="rm"]').click()`); await b.click('#toast button');
+    ok('   al volver a la lista, un símbolo conserva su nombre', await b.eval(`document.querySelector('#lists .it[data-s="$ZZZ"] .nm').textContent`) === 'Zeta S.A.'); await b.eval(`document.querySelector('#lists .it[data-s="$ZZZ"] [data-act="rm"]').click()`); await b.sleep(750);
     await b.click('#sym'); await b.type('abc'); await Z(b); // en un campo es el deshacer del navegador
     ok('Ctrl+Z dentro del buscador no toca nada de la gráfica', await b.eval(`velas.cfg.ma[0].len`) === 33);
     await b.key('Escape', 'Escape', 27);

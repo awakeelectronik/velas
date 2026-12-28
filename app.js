@@ -281,7 +281,7 @@
     }
     c.lists = Array.isArray(raw.lists) ? cleanLists(raw.lists) : seedLists(Array.isArray(raw.favs) ? raw.favs : []);
     if (Array.isArray(raw.lists) && !(raw.v >= 2)) toBolsa(c.lists);
-    c.v = 2;
+    c.v = 3; // 3: lo guardó una versión que junta los cambios de varias ventanas (ver adopt)
     c.names = {}; // nombres que da la bolsa (Apple Inc.), para la lista
     if (raw.names && typeof raw.names === 'object') {
       for (const k of Object.keys(raw.names)) if (SYM_RE.test(k) && typeof raw.names[k] === 'string') c.names[k] = raw.names[k].slice(0, 60);
@@ -356,7 +356,7 @@
     return { s, iv: ivOk(iv) && planOf(s, iv) ? iv : cfg.interval };
   }
   const tabOf = (l) => cfg.tabs.findIndex((t) => t.s === l.s && t.iv === l.iv);
-  let linked = takeLink(); // la pestaña que abrió un enlace: { t, back: a cuál volver si el símbolo no existe }
+  let linked = takeLink(); // → { t: la pestaña que abrió un enlace, back: a cuál volver si su símbolo no existe }
   if (linked) {
     const l = linked, back = cfg.tab;
     linked = null;
@@ -367,28 +367,29 @@
     if (cfg.tab !== back || firstTime) linked = { t: cfg.tabs[cfg.tab], back };
     cfg.symbol = cfg.tabs[cfg.tab].s; cfg.interval = cfg.tabs[cfg.tab].iv;
   }
-  function checkLink(ok) { // terminó de cargar lo del enlace; ok === false: ese símbolo no existe (load ya lo dijo)
-    const l = linked;
-    linked = null;
-    if (ok !== false || !l || D.ms.length || cfg.tabs[cfg.tab] !== l.t) return;
+  // Se llama apenas empieza a cargar lo del enlace; ok === false es que ese símbolo no existe (load ya lo
+  // dijo) o que entretanto se pidió otra cosa: entonces manda lo que se pidió.
+  const checkLink = (l, seq = loadSeq) => (ok) => {
+    if (ok !== false || !l || seq !== loadSeq || D.ms.length || cfg.tabs[cfg.tab] !== l.t) return;
     if (cfg.tabs.length > 1) { cfg.tabs.splice(cfg.tab, 1); cfg.tab = Math.min(l.back, cfg.tabs.length - 1); } else l.t.s = DEFAULTS.symbol;
     enter();
-  }
+  };
   addEventListener('hashchange', () => { // un enlace pegado con la app ya abierta
     const l = takeLink();
     if (!l) return;
     if (tabOf(l) >= 0) { showTab(tabOf(l)); return; }
     const back = cfg.tab, going = openTab(l.s, l.iv);
-    if (going) { linked = { t: cfg.tabs[cfg.tab], back }; going.then(checkLink); }
+    if (going) going.then(checkLink({ t: cfg.tabs[cfg.tab], back }));
   });
 
   // ---- Guardar ----
-  // Puede haber varias ventanas abiertas y todas guardan en el mismo sitio. base es lo guardado como
-  // esta ventana lo conoce: lo que en cfg es distinto lo cambió ella, y lo que en el almacenamiento es
-  // distinto lo cambió otra. Al guardar se juntan los dos cambios (adopt) en vez de pisar lo de la otra.
+  // Puede haber varias ventanas abiertas y todas guardan en el mismo sitio. stored es lo último que esta
+  // ventana supo que había en el almacenamiento: lo que allá es distinto lo cambió otra. Al guardar se
+  // juntan los dos cambios (adopt) en vez de pisar lo de la otra. base es cfg como quedó tras el último
+  // cambio de aquí: con ella se ve qué cambió, para deshacer. Son distintas si no se pudo escribir.
   const VIEW = ['symbol', 'interval', 'tabs', 'tab', 'side']; // qué se está viendo: es de cada ventana
   const S = JSON.stringify;
-  let base = clone(cfg), baseText = readKey(STORE), frozen = false, warned = false;
+  let base = clone(cfg), stored = clone(cfg), storedText = readKey(STORE), frozen = false, warned = false;
   const drawKey = (d) => S(Object.keys(d).sort().map((k) => [k, d[k]])); // el mismo dibujo, con sus opciones en cualquier orden
   const sameDraws = (a, b) => a.length === b.length && a.every((d, i) => drawKey(d) === drawKey(b[i]));
   function mergeDraws(from, mine, to) { // a lo mío, lo que cambió de from a to: sale lo que quitó y entra lo que puso
@@ -396,23 +397,42 @@
     return [...mine.filter((d) => T.has(drawKey(d)) || !F0.has(drawKey(d))), ...to.filter((d) => !F0.has(drawKey(d)) && !M.has(drawKey(d)))];
   }
   function setDraws(s, list) { if (list.length) cfg.draws[s] = list; else delete cfg.draws[s]; }
-  function adopt(text) { // trae a cfg lo que guardó otra ventana → si cambió algo
+  // Las listas como estaban en to, con lo que entretanto cambió de from a mine: sale lo que se quitó y entra lo que se puso.
+  function mergeLists(from, mine, to) {
+    const F0 = new Set(from.flatMap((l) => l.items)), M = new Set(mine.flatMap((l) => l.items)), named = (ls, n) => ls.find((l) => l.name === n);
+    for (const l of to) l.items = l.items.filter((x) => M.has(x) || !F0.has(x));
+    const T = new Set(to.flatMap((l) => l.items));
+    for (const l of mine) {
+      const add = l.items.filter((x) => !F0.has(x) && !T.has(x)), at = named(to, l.name);
+      if (at) at.items.push(...add); else if (add.length || !named(from, l.name)) to.push({ ...l, items: add });
+    }
+    return to.filter((l) => l.items.length || named(mine, l.name) || !named(from, l.name)); // una sección que se borró entretanto no vuelve vacía
+  }
+  // Trae a cfg lo que guardó otra ventana → si cambió algo. Lo mismo se le hace a base, que lo de otra
+  // ventana no es un paso que se deshaga aquí. Si la otra tiene abierta una versión anterior a la 3
+  // (los días de una actualización), pisa lo ajeno sin querer: de ella solo se toma lo que agrega.
+  let stale = false, older = false; // stale: falta repintar lo que se trajo; older: hay que volver a escribir lo de aquí
+  function adopt(text) {
     const raw = parseCfg(text);
-    baseText = text;
+    storedText = text;
     if (!raw) return false;
-    const t = cleanCfg(raw);
+    const t = cleanCfg(raw), old = !(raw.v >= 3);
     let changed = false;
     for (const k of Object.keys(cfg)) {
-      if (VIEW.includes(k)) continue;
+      if (VIEW.includes(k) || k === 'v' || (old && !(k in raw))) continue;
       if (k === 'names') cfg.names = { ...t.names, ...cfg.names };
       else if (k === 'draws') {
-        for (const s of new Set([...Object.keys(t.draws), ...Object.keys(base.draws)])) {
-          const was = base.draws[s] || [], now = t.draws[s] || [];
-          if (!sameDraws(was, now)) { setDraws(s, mergeDraws(was, cfg.draws[s] || [], now)); changed = true; }
+        for (const s of new Set([...Object.keys(t.draws), ...Object.keys(stored.draws)])) {
+          const was = stored.draws[s] || [], now = old ? mergeDraws([], was, t.draws[s] || []) : t.draws[s] || [];
+          if (sameDraws(was, now)) continue;
+          const mine = mergeDraws(was, base.draws[s] || [], now);
+          setDraws(s, mergeDraws(was, cfg.draws[s] || [], now));
+          if (mine.length) base.draws[s] = clone(mine); else delete base.draws[s];
+          changed = true;
         }
-      } else if (S(cfg[k]) === S(base[k]) && S(t[k]) !== S(base[k])) { cfg[k] = t[k]; changed = true; }
+      } else if (S(t[k]) !== S(stored[k]) && S(cfg[k]) === S(stored[k])) { cfg[k] = t[k]; base[k] = clone(t[k]); changed = true; }
     }
-    base = t;
+    if (old) older = true; else stored = clone(t);
     if (changed && sel && !drawsOf(cfg.symbol).includes(sel)) sel = hov = cfgFor = null;
     return changed;
   }
@@ -421,11 +441,11 @@
   function save(quiet, all) {
     if (frozen) return;
     const text = readKey(STORE);
-    if (text !== baseText && text !== null) adopt(text);
+    if (text !== storedText && text !== null && adopt(text)) { stale = true; clearTimeout(lateTimer); lateTimer = setTimeout(late, 0); }
     record(all);
     const out = S(cfg);
     // Lleno: el catálogo de símbolos se suelta, que se vuelve a bajar.
-    if (writeKey(STORE, out) || (dropKey(CAT) && writeKey(STORE, out))) baseText = out;
+    if (writeKey(STORE, out) || (dropKey(CAT) && writeKey(STORE, out))) { storedText = out; stored = JSON.parse(out); older = false; }
     else if (!quiet && !warned) { warned = true; toast(tr('No se pudo guardar en este aparato: lo que cambies se pierde al cerrar.')); }
     base = JSON.parse(out);
   }
@@ -437,8 +457,12 @@
     const ae = document.activeElement;
     if (grab || draft || editing || drag || (ae && ae.classList.contains('inl'))) { lateTimer = setTimeout(late, 400); return; }
     const text = readKey(STORE);
-    if (!frozen && text !== null && text !== baseText && adopt(text)) applyCfg();
+    if (frozen) return;
+    if (text !== null && text !== storedText && adopt(text)) stale = true;
+    if (older) save(true);
+    if (stale) { stale = false; applyCfg(); }
   }
+  addEventListener('pageshow', (e) => { if (e.persisted) late(); }); // volvió de la memoria del navegador
   addEventListener('storage', (e) => {
     if (e.key !== STORE || frozen) return;
     if (e.newValue === null) { frozen = true; location.reload(); } else late(); // borrado todo desde otra ventana: esta no lo vuelve a escribir
@@ -460,25 +484,29 @@
   const undos = [], redos = [];
   let undoing = false;
   const print = (k, v) => S(k === 'lists' ? v.map((l) => [l.name, l.items]) : v); // plegar una sección no es un cambio
+  const changedKeys = (all) => (all ? [...STEPS, ...TOGGLES] : STEPS).filter((k) => print(k, cfg[k]) !== print(k, base[k]));
   function record(all) {
     if (undoing) return;
-    const keys = (all ? [...STEPS, ...TOGGLES] : STEPS).filter((k) => print(k, cfg[k]) !== print(k, base[k]));
+    const syms = [...new Set([...Object.keys(cfg.draws), ...Object.keys(base.draws)])].filter((s) => !sameDraws(cfg.draws[s] || [], base.draws[s] || []));
+    const keys = changedKeys(all).filter((k) => k !== 'draws' || syms.length);
     if (!keys.length) return;
-    const syms = keys.includes('draws') ? [...new Set([...Object.keys(cfg.draws), ...Object.keys(base.draws)])].filter((s) => S(cfg.draws[s]) !== S(base.draws[s])) : [];
     const take = (o) => Object.fromEntries(keys.map((k) => [k, clone(k === 'draws' ? Object.fromEntries(syms.map((s) => [s, o.draws[s] || []])) : o[k])]));
     const id = S([keys, syms]), last = undos[undos.length - 1], now = Date.now();
-    if (last && last.id === id && now - last.at < 700) { last.after = take(cfg); last.at = now; }
+    // Se escribe en un campo: las mismas opciones, otra vez y enseguida. Poner o quitar algo es un paso cada vez.
+    const typed = last && last.id === id && now - last.at < 700 && !keys.includes('lists') && syms.every((s) => drawsOf(s).length === last.after.draws[s].length);
+    if (typed) { last.after = take(cfg); last.at = now; }
     else { undos.push({ id, at: now, before: take(base), after: take(cfg) }); if (undos.length > 50) undos.shift(); }
     redos.length = 0;
-    if (toastAct === undo) hideToast(); // el «Deshacer» a la vista era de otro paso
+    if (toastAct === undoBtn) hideToast(); // el «Deshacer» a la vista era de otro paso
   }
+  function undoBtn() { if (tool) arm(null); undo(); } // el botón del aviso: deshace aunque haya una herramienta armada
   function undo(redo) {
     if (tool || editing) { arm(null); return; } // a medio dibujar: se suelta la herramienta
     const e = (redo === true ? redos : undos).pop();
     if (!e) { toast(tr(redo === true ? 'No hay nada que rehacer.' : 'No hay nada que deshacer.'), null, null, true); return; }
     const [de, a] = redo === true ? [e.before, e.after] : [e.after, e.before];
     for (const k of Object.keys(a)) {
-      if (k !== 'draws') { cfg[k] = clone(a[k]); continue; }
+      if (k !== 'draws') { cfg[k] = k === 'lists' ? mergeLists(de.lists, cfg.lists, clone(a.lists)) : clone(a[k]); continue; }
       for (const s of Object.keys(a.draws)) { // si entretanto otra ventana cambió ese símbolo, lo suyo se queda
         const now = drawsOf(s);
         setDraws(s, sameDraws(now, de.draws[s]) ? clone(a.draws[s]) : mergeDraws(de.draws[s], now, clone(a.draws[s])));
@@ -642,10 +670,8 @@
   function placeTools() {
     const t = $('tools'), end = LG[0].offsetTop + LG[0].offsetHeight + 4 - (t.offsetTop - toolsDrop);
     if (end > toolsDrop) t.style.marginTop = `${toolsDrop = end}px`;
-    // Si llegan hasta el ojo (pantalla baja o apaisada), él y su leyenda van al lado. Cuentan también ⚙
-    // y ✕, que salen al elegir un dibujo: así el ojo no cambia de sitio.
-    const more = getComputedStyle(t).display === 'grid' || !$('drawDel').hidden ? 0 : 2 * (t.firstElementChild.offsetHeight + 2);
-    const hit = t.offsetTop + t.offsetHeight + more > eye.offsetTop;
+    // Si llegan hasta el ojo (pantalla baja o apaisada, o con ⚙ y ✕ a la vista), él y su leyenda van al lado.
+    const hit = t.offsetTop + t.offsetHeight > eye.offsetTop;
     $('work').style.setProperty('--eye', `${hit ? t.offsetLeft + t.offsetWidth + 6 : 5}px`);
   }
   const ro = new ResizeObserver(() => { placeLegends(); placeTools(); });
@@ -959,7 +985,7 @@
       if (e.badIv) { liveStatus(); toast(tr('{iv} no se puede armar para {sym}.', { iv: ivLabel(interval), sym: label(symbol) })); return false; }
       if (e.badSymbol || probe) { liveStatus(); if (!probe) toast(tr('No encontré {sym}.', { sym: label(symbol) })); return e.badSymbol ? false : null; }
       setStatus('err', tr('sin conexión'));
-      toast(tr('No pude traer las velas. Reintento en 5 s.'));
+      if (!toastAct) toast(tr('No pude traer las velas. Reintento en 5 s.')); // sin tapar un «Deshacer»; el estado ya lo dice
       setTimeout(() => { if (my === loadSeq) load(symbol, interval); }, 5000);
       return null;
     }
@@ -1730,8 +1756,8 @@
     if (!l) cfg.lists.push(l = { name: tr(want), open: true, items: [] }); // p. ej. la primera divisa crea "Divisas"
     return l;
   }
+  for (const k of Object.keys(cfg.names)) if (!inList(k) && !cfg.tabs.some((t) => t.s === k)) delete cfg.names[k]; // al abrir y no al quitar, que puede deshacerse
   function commitLists() {
-    for (const k of Object.keys(cfg.names)) if (!inList(k) && !cfg.tabs.some((t) => t.s === k)) delete cfg.names[k];
     save(); keep(); syncBar();
   }
 
@@ -1799,8 +1825,9 @@
     if (held) { held = false; return; } // ese toque abrió el menú
     if (!sec || !sec.isConnected || e.target.tagName === 'INPUT') return;
     const l = cfg.lists[+sec.dataset.i], it = e.target.closest('.it'), b = e.target;
+    if (!l) return;
     switch (b.dataset.act) {
-      case 'rm': l.items.splice(l.items.indexOf(it.dataset.s), 1); commitLists(); toast(tr('{sym} salió de la lista.', { sym: short(it.dataset.s) }), undo); return;
+      case 'rm': dropFromLists(it.dataset.s); commitLists(); toast(tr('{sym} salió de la lista.', { sym: short(it.dataset.s) }), undoBtn); return;
       case 'add': askSymbol(l); return;
       case 'ren': askName(l); return;
       case 'del':
@@ -1809,7 +1836,7 @@
           setTimeout(() => { b.classList.remove('sure'); b.textContent = '×'; }, 3000);
           return;
         }
-        cfg.lists.splice(cfg.lists.indexOf(l), 1); commitLists(); toast(tr('Sección «{name}» borrada.', { name: l.name }), undo); return;
+        cfg.lists.splice(cfg.lists.indexOf(l), 1); commitLists(); toast(tr('Sección «{name}» borrada.', { name: l.name }), undoBtn); return;
     }
     if (it) pick(it.dataset.s, e.ctrlKey || e.metaKey);
     else if (e.target.closest('.hd')) { l.open = !l.open; commitLists(); }
@@ -2543,6 +2570,7 @@
     $('drawDel').hidden = $('drawCfgBtn').hidden = !sel;
     syncDrawCfg();
     $('drawCfgBtn').classList.toggle('on', !!cfgFor);
+    placeTools(); // ⚙ y ✕ alargan la paleta
     el.style.touchAction = tool ? 'none' : '';
     freeze(); redraw();
     syncBack();
@@ -2562,7 +2590,7 @@
     list.splice(j, 1);
     if (!list.length) delete cfg.draws[cfg.symbol];
     sel = hov = null; save(); syncTools();
-    toast(tr('Dibujo borrado.'), undo);
+    toast(tr('Dibujo borrado.'), undoBtn);
   }
   function commitDraft() {
     const d = draft;
@@ -2808,7 +2836,7 @@
     location.reload();
   }
   function broughtBack() { try { const y = sessionStorage.getItem(BROUGHT); sessionStorage.removeItem(BROUGHT); return !!y; } catch { return false; } }
-  function undoBring() { const was = readKey(BEFORE); if (parseCfg(was) && writeKey(STORE, was)) { frozen = true; location.reload(); } }
+  function undoBring() { const was = readKey(BEFORE); if (parseCfg(was) && writeKey(STORE, was)) { dropKey(BEFORE); frozen = true; location.reload(); } }
   // Se borra lo que se guardó de quien usa la app. Quedan las marcas que no son suyas: que la mudanza ya
   // se hizo (sin ella volvería a traerse lo viejo) y las del conteo de uso (sin ellas contaría como nuevo).
   function wipe() {
@@ -2818,6 +2846,8 @@
   }
   $('copySave').addEventListener('click', saveCopy);
   $('copyOpen').addEventListener('click', () => { $('copyBox').hidden = !$('copyBox').hidden; if (!$('copyBox').hidden) $('copyBox').scrollIntoView({ block: 'nearest' }); });
+  $('copyBack').hidden = !readKey(BEFORE); // pasado el aviso, se puede volver a lo de antes desde aquí
+  $('copyBack').addEventListener('click', undoBring);
   $('copyUse').addEventListener('click', () => bring($('copyText').value));
   $('copyPick').addEventListener('click', () => $('copyFile').click());
   $('copyFile').addEventListener('change', (e) => { const file = e.target.files[0]; e.target.value = ''; if (file) file.text().then(bring, () => toast(tr('Eso no es una copia de Velas.'))); });
@@ -2921,8 +2951,9 @@
   $('resetBtn').addEventListener('click', () => {
     const keep = { symbol: cfg.symbol, interval: cfg.interval, tabs: cfg.tabs, tab: cfg.tab, lists: cfg.lists, side: cfg.side, names: cfg.names, draws: cfg.draws, ivs: cfg.ivs, v: cfg.v };
     cfg = Object.assign(clone(DEFAULTS), keep);
+    const did = changedKeys(true).length > 0; // si ya todo estaba de fábrica, no hay paso que deshacer
     save(false, true); applyCfg();
-    toast(tr('Ajustes de fábrica.'), undo);
+    toast(tr('Ajustes de fábrica.'), did ? undoBtn : null, null, true);
   });
 
   // ---------- Atrás, en el teléfono ----------
@@ -2991,7 +3022,7 @@
   };
   syncBar();
   applyCfg();
-  load(cfg.symbol, cfg.interval).then(checkLink);
+  load(cfg.symbol, cfg.interval).then(checkLink(linked));
   if (news) toast(news === 'full' ? tr('Ya hay {n} pestañas abiertas: cierra alguna.', { n: MAX_TABS }) : tr(news));
   if (broughtBack()) toast(tr('Copia traída.'), undoBring);
 })();

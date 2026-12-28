@@ -52,6 +52,15 @@ async function enlaces() {
     s = await go('#s=ETHUSDT&iv=99999x');
     ok('   una temporalidad imposible usa la que se está viendo', s.s === 'ETHUSDT' && s.iv === '2h', J(s));
   } finally { await b.close(); }
+  // Con la red lenta se toca otra temporalidad antes de que cargue lo del enlace: manda lo tocado, en su pestaña.
+  for (const cfg of [null, CFG]) {
+    b = await launch(url + '#s=ETHUSDT&iv=1h', { port: cfg ? 9648 : 9647, args: MOUSE, preload: falso({ lento: 1200 }) + ';' + (cfg ? guardado(cfg) : '') });
+    try {
+      await b.sleep(900); await b.eval(`document.querySelector('#ivs [data-iv="1d"]').click()`); await ready(b); await b.sleep(300);
+      const s = await st(b);
+      ok(`red lenta y otra temporalidad antes de cargar (${cfg ? 'ya la usaba' : 'primera visita'}): el enlace no se pierde`, s.s === 'ETHUSDT' && s.iv === '1d' && s.tabs === (cfg ? 'BTCUSDT 4h,$AAPL 1d,ETHUSDT 1d' : 'ETHUSDT 1d'), J(s));
+    } finally { await b.close(); }
+  }
   b = await open(9642, { cfg: { ...CFG, tab: 0 }, pre: `;if (window === top && !sessionStorage.getItem('y')) { sessionStorage.setItem('y', '1'); sessionStorage.setItem('velas.enlace', '#s=LTCUSDT&iv=1h'); }` });
   try { const s = await st(b); ok('el enlace sobrevive a la mudanza de la app de tienda', s.s === 'LTCUSDT' && s.tabs.split(',').length === 3, J(s)); } finally { await b.close(); }
 }
@@ -66,11 +75,11 @@ async function imagen() {
     await b.eval(`velas.tabs.show(1)`); await b.sleep(500); await b.click('#shareBtn'); await b.click('#shareBox [data-do="link"]');
     ok('   también el de la bolsa', await b.eval(`recoge.texto[1]`) === 'https://velas.micapi.com/app/#s=%24AAPL&iv=1d', await b.eval(`recoge.texto[1]`));
     await b.eval(`velas.tabs.show(0)`); await b.sleep(500);
-    const p = await b.eval(`(() => { const g = velas.draw.geom(velas.draw.list[0]), r = velas.chart.panes()[0].getHTMLElement().cells[1].getBoundingClientRect(), o = document.getElementById('chart').getBoundingClientRect(); return { x: r.left + g.x1 + 6, y: r.top + g.y1, ix: r.left - o.left + g.x1 + 6, iy: r.top - o.top + g.y1, w: o.width, h: o.height }; })()`);
+    const p = await b.eval(`(() => { const g = velas.draw.geom(velas.draw.list[0]), r = velas.chart.panes()[0].getHTMLElement().cells[1].getBoundingClientRect(), o = document.getElementById('chart').getBoundingClientRect(); return { x: r.left + g.x2 - 8, y: r.top + g.y1, ix: r.left - o.left + g.x2 - 8, iy: r.top - o.top + g.y1, w: o.width, h: o.height }; })()`);
     await b.click(p); const sel = await b.eval(`!!velas.draw.sel`);
     // Lo pintado: solo mientras se saca la imagen, que la pantalla sigue pintando lo suyo.
     await b.eval(`(() => { const c = velas.chart, o = c.takeScreenshot; c.takeScreenshot = (...a) => { recoge.mira = true; const r = o.apply(c, a); recoge.foto = recoge.letras; recoge.letras = []; setTimeout(() => { recoge.mira = false; }, 0); return r; }; })()`); await b.click('#shareBtn'); await b.click('#shareBox [data-do="image"]'); await b.sleep(500);
-    const r = await b.eval(`(async () => { const im = await createImageBitmap(recoge.img[0]), c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d'); x.drawImage(im, 0, 0); const k = im.width / ${p.w}, q = [...x.getImageData(Math.round(${p.ix} * k), Math.round((${p.iy} + 2) * k), 1, 1).data]; const u = c.toDataURL(); return { w: im.width / ${p.w}, h: im.height / k, q, letras: recoge.letras, foto: recoge.foto, sel: !!velas.draw.sel, aviso: toast.textContent }; })()`);
+    const r = await b.eval(`(async () => { const im = await createImageBitmap(recoge.img[0]), c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d'); x.drawImage(im, 0, 0); const k = im.width / ${p.w}, q = [...x.getImageData(Math.round(${p.ix} * k), Math.round(${p.iy} * k), 1, 1).data]; const u = c.toDataURL(); return { w: im.width / ${p.w}, h: im.height / k, q, letras: recoge.letras, foto: recoge.foto, sel: !!velas.draw.sel, aviso: toast.textContent }; })()`);
     ok('la imagen: tamaño de la gráfica más el pie, con los dibujos', r.w >= 1 && Math.abs(r.h - p.h - 28) < 2 && r.q[0] > 230 && r.q[1] < 40 && r.q[2] > 200, J({ ...r, letras: 0, foto: 0 }));
     const T = r.letras.join(' '), F = r.foto.join(' ');
     ok('   con la leyenda y la dirección', ['BTCUSDT', 'EMA', 'RSI', 'Vol', 'velas.micapi.com'].every((x) => T.includes(x)), T.slice(0, 600));
@@ -120,7 +129,9 @@ async function copia() {
     ok('traer copia en otro aparato: todo igual', await cfg() === antes && s.aviso === 'Copia traída.' && s.n === 1000, J([s, (await cfg()).slice(0, 300)]));
     ok('   menos si la lista está a la vista, que es de cada aparato', await b.eval(`velas.cfg.side`) === false);
     await b.click('#toast button'); await b.sleep(500); await ready(b);
-    ok('   y se puede deshacer', await cfg() === mio, (await cfg()).slice(0, 300));
+    ok('   y se puede deshacer', await cfg() === mio && await b.eval(`copyBack.hidden`), (await cfg()).slice(0, 300));
+    await traer(texto); await b.sleep(7300); const back = await b.eval(`toast.hidden && !copyBack.hidden`); await b.eval(`copyBack.click()`); await b.sleep(500); await ready(b);
+    ok('   también cuando el aviso ya se fue, desde Tus datos', back && await cfg() === mio, J([back, (await cfg()).slice(0, 200)]));
     const mala = JSON.parse(texto); Object.assign(mala.cfg, { ma: [{ on: true, type: 'EMA', len: 1e9, color: '"><img src=x onerror=alert(1)>' }], osc: 'x', lists: [{ name: '<img src=x onerror="window.mal=1">', open: true, items: ['ETHUSDT', '<b>', 7] }], tabs: [{ s: '../x', iv: '1h' }], names: { ETHUSDT: '<img src=x onerror="window.mal=1">' } });
     s = await traer(J(mala));
     ok('una copia con basura entra limpia', J(await b.eval(`[velas.cfg.ma[0].len, velas.cfg.ma[0].color, velas.cfg.osc, velas.cfg.lists[0].items.join(), !!window.mal, document.querySelectorAll('#side img').length]`)) === J([10, '#f5c542', 'sqz', 'ETHUSDT', false, 0]), J(s));

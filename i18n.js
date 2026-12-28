@@ -130,6 +130,7 @@
     'No se pudo copiar.': 'Couldn\'t copy.',
     'Eso no es una copia de Velas.': 'That is not a Velas backup.',
     'Copia traída.': 'Backup loaded.',
+    'Volver a lo que había antes de la copia': 'Go back to what was here before the backup',
     // Leyenda
     'A {o}  Máx {h}  Mín {l}  C {c}': 'O {o}  H {h}  L {l}  C {c}',
     'en compresión': 'squeeze on',

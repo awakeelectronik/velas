@@ -2,7 +2,7 @@
 // app (launch(…, { preload: falso() })). Los precios salen de una fórmula: la misma vela, siempre igual.
 // Dentro de la página queda window.red: rest y ws dicen cómo se portan, y tick() manda una vela.
 //   rest: 'ok' | 'falla' (sin red) | 'mudo' (no contesta nunca)    mudos: servidores que no contestan
-//   ws:   'ok' | 'cortado' (no abre)                                ahora: fija la hora (ms)
+//   ws:   'ok' | 'cortado' (no abre)      lento: ms que tarda cada respuesta      ahora: fija la hora (ms)
 export const precio = (s, ms) => { const m = ms / 6e4; return (/BTC/.test(s) ? 60000 : /ETH/.test(s) ? 3000 : 150) * (1 + 0.1 * Math.sin(m / 9000) + 0.03 * Math.sin(m / 700) + 0.006 * Math.sin(m / 41)); };
 export const falso = (opt = {}) => `(() => {
   const N = window.red = Object.assign({ rest: 'ok', ws: 'ok', mudos: [], pedidos: [], socks: [], sinVolumen: false, noHay: [] }, ${JSON.stringify(opt)});
@@ -35,7 +35,7 @@ export const falso = (opt = {}) => `(() => {
     if (q.has('startTime')) { a = Math.max(+q.get('startTime'), 0); b = Math.min(b, a + (lim - 1) * L); } else a = b - (lim - 1) * L;
     const rows = [];
     for (let t = a; t <= b; t += L) rows.push(N.vela(s, iv, t, now));
-    return Promise.resolve(json(esBolsa ? { rows, meta: { name: s, exchange: 'Prueba', currency: 'USD', open: true, at: now } } : rows));
+    return new Promise((si) => setTimeout(si, N.lento || 0)).then(() => json(esBolsa ? { rows, meta: { name: s, exchange: 'Prueba', currency: 'USD', open: true, at: now } } : rows));
   };
   window.WebSocket = class {
     constructor(url) {
