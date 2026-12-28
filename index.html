@@ -172,7 +172,7 @@
   #indBtn .no, #indBtn:not(.off) span { display: none; }
   #indBtn.off .no { display: inline; }
   #indBtn.off { background: var(--panel); border-color: var(--line); padding: 3px 7px 3px 5px; } /* tapa el logo de TradingView; con left: 54px queda a su lado */
-  .legend.ind { left: 34px; }
+  .legend.ind { left: 34px; max-width: calc(100% - 116px); }
   #drawCfg { /* opciones del dibujo seleccionado, junto a las herramientas */
     position: absolute; left: 52px; top: 72px; z-index: 7; width: 222px; max-width: calc(100% - 58px); padding: 6px 10px 8px;
     max-height: calc(100% - 78px); overflow-y: auto; overscroll-behavior: contain;
@@ -288,6 +288,7 @@
       box-shadow: -8px 0 24px rgba(0, 0, 0, .5);
     }
     .legend { font-size: 11px; gap: 0 8px; max-width: calc(100% - 64px); }
+    .legend.ind { max-width: calc(100% - 108px); } /* no llega al eje */
     #cfg { right: 6px; max-width: calc(100% - 12px); }
   }
 </style>

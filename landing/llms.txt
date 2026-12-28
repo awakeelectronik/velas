@@ -2,7 +2,7 @@
 
 > Velas is a free candlestick charting app for crypto, stocks, indices, commodities and forex: a lightweight, free alternative to TradingView for everyday chart reading. No account, no ads, no paid plans. Runs on Windows, macOS, Linux, Android (Google Play), iPhone/iPad (via Safari) and any modern browser. Available in English and Spanish. Made by MiCapi S.A.S.; source code published on GitHub.
 
-- Current desktop version: 1.0.1. In development since 2026-11-26; latest change: 2026-12-13 (see the changelog).
+- Current desktop version: 1.0.1. In development since 2026-11-26; latest change: 2026-12-28 (see the changelog).
 - Data: crypto streams live from Binance (spot and perpetual futures); stocks, indices, commodities and forex come via Velas's own server from stock market data and may be a few minutes delayed.
 - Indicators: three moving averages (EMA or SMA), Squeeze Momentum (LazyBear), ADX (Wilder), volume, logarithmic scale.
 - Drawing tools: trend line, horizontal line, rectangle, text, ruler, Fibonacci retracement and extension, long and short position with risk/reward and position sizing.

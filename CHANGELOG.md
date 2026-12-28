@@ -2,6 +2,11 @@
 
 Generated from `cambios.json` by `deploy/paginas.mjs`. Also on the web: [English](https://velas.micapi.com/en/changelog.html) · [Español](https://velas.micapi.com/cambios.html).
 
+## 2026-12-28
+
+- An eye next to the Squeeze and ADX legend hides that pane: the price chart takes the full height, and another tap brings it back.
+- Un ojo junto a la leyenda de Squeeze y ADX oculta ese panel: el precio ocupa todo el alto, y otro toque lo devuelve.
+
 ## 2026-12-13
 
 - Guide to free TradingView alternatives, in English and Spanish.
