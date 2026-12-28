@@ -35,10 +35,10 @@ try {
     ok('barra de estado del color de la app y página a pantalla completa', head.theme === '#0d1117' && /viewport-fit=cover/.test(head.vp) && touchOk && !!head.manifest, J(head));
     const sw = await b.eval(`navigator.serviceWorker.ready.then((r) => ({ state: r.active && r.active.state, scope: r.scope, script: r.active && r.active.scriptURL, controlled: !!navigator.serviceWorker.controller }))`);
     ok('el service worker queda activo y a cargo de la página', sw.state === 'activated' && sw.scope === new URL('.', man.result.url).href && /sw\.js$/.test(sw.script) && sw.controlled, J(sw));
-    const cached = await b.eval(`caches.open('velas-v3').then((c) => c.keys()).then((ks) => ks.map((k) => k.url.replace(${J(new URL('.', url).href)}, './')).sort())`);
+    const cached = await b.eval(`caches.open('velas-v4').then((c) => c.keys()).then((ks) => ks.map((k) => k.url.replace(${J(new URL('.', url).href)}, './')).sort())`);
     const need = ['./', './app.js', './i18n.js', './indicators.js', './manifest.webmanifest', './icons/icon-192.png', './vendor/lightweight-charts.standalone.production.js'];
     ok('la cáscara queda guardada desde la primera visita', need.every((u) => cached.includes(u)), J(cached));
-    ok('   y solo usa su propia caché', J(await b.eval(`caches.keys()`)) === J(['velas-v3']), J(await b.eval(`caches.keys()`)));
+    ok('   y solo usa su propia caché', J(await b.eval(`caches.keys()`)) === J(['velas-v4']), J(await b.eval(`caches.keys()`)));
     await b.eval(`velas.tabs.open('ETHUSDT')`); await b.sleep(2500);
     ok('   (con red: dos pestañas abiertas y velas en pantalla)', await b.eval(`velas.cfg.tabs.length === 2 && velas.data.ms.length > 500`));
   } finally { await b.close(); }
@@ -55,5 +55,38 @@ try {
     const errs = b.errors(/ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_REFUSED|ERR_INTERNET_DISCONNECTED|Failed to load resource|WebSocket connection|net::ERR/);
     ok('   sin errores propios en consola', errs.length === 0, J(errs));
   } finally { await b.close(); }
+
+  // ---- una versión nueva entre visitas: sin red no se mezcla la página vieja con lo nuevo ----
+  // Las apps de las tiendas abren ?tienda=…: esa página y la de «./» son la misma, y sin red debe
+  // salir la última que se vio. Se sirve una copia de la carpeta, para poder cambiarle el index.
+  if (!remote) {
+    const copy = fs.mkdtempSync(path.join(TMP, 'copia-')), prof2 = path.join(TMP, 'perfil-version');
+    fs.rmSync(prof2, { recursive: true, force: true });
+    for (const f of ['index.html', 'instalar.html', 'app.js', 'i18n.js', 'indicators.js', 'sw.js', 'manifest.webmanifest', 'icons', 'vendor']) fs.cpSync(path.join(ROOT, f), path.join(copy, f), { recursive: true });
+    const index = fs.readFileSync(path.join(copy, 'index.html'), 'utf8'), mark = (v) => fs.writeFileSync(path.join(copy, 'index.html'), index.replace('<body>', `<body data-version="${v}">`));
+    const srv = spawn('python3', ['-m', 'http.server', '8766', '--bind', '127.0.0.1'], { cwd: copy, stdio: 'ignore' });
+    await new Promise((r) => setTimeout(r, 900));
+    const at = 'http://localhost:8766/', version = `document.body.dataset.version || location.pathname`;
+    try {
+      mark('vieja');
+      let c = await launch(at, { port: 9452, phone, profile: prof2 });
+      await c.sleep(3500); await c.close();
+      mark('nueva');
+      c = await launch(at + '?tienda=play', { port: 9453, phone, profile: prof2 });
+      await c.sleep(3500);
+      ok('con red se ve la versión nueva', await c.eval(version) === 'nueva', await c.eval(version));
+      await c.eval(`fetch('instalar.html').then((r) => r.text())`); await c.sleep(300);
+      await c.close();
+      srv.kill(); await new Promise((r) => setTimeout(r, 400));
+      c = await launch(at + '?tienda=play', { port: 9454, phone, profile: prof2 });
+      await c.sleep(3500);
+      ok('sin red, también, con ?tienda=', await c.eval(version) === 'nueva' && await c.eval(`typeof velas`) === 'object', await c.eval(version));
+      await c.send('Page.navigate', { url: at }); await c.sleep(2500);
+      ok('   y sin ?tienda=', await c.eval(version) === 'nueva', await c.eval(version));
+      await c.send('Page.navigate', { url: at + 'instalar.html' }); await c.sleep(1000);
+      ok('   y las otras páginas siguen siendo las suyas', /Instalar/.test(await c.eval(`document.title`)), await c.eval(`document.title`));
+      await c.close();
+    } finally { srv.kill(); fs.rmSync(copy, { recursive: true, force: true }); fs.rmSync(prof2, { recursive: true, force: true }); }
+  }
 } finally { await stop(); fs.rmSync(profile, { recursive: true, force: true }); }
 done();
