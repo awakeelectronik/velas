@@ -1262,14 +1262,16 @@
   }
 
   // ---------- Datos: stream en vivo ----------
-  let ws = null, wsHost = 0, wsRetry = 0, wsTimer = 0, lastMsg = 0, wasDown = false;
+  let ws = null, wsAt = 0, wsHost = 0, wsRetry = 0, wsTimer = 0, lastMsg = 0, wasDown = false;
   let dataAt = 0, restAt = 0; // última vez que llegaron datos de la gráfica que se ve; restAt: por consulta, tras un resync
   function closeWs() {
     clearTimeout(wsTimer); clearTimeout(pollTimer);
     const s = ws; ws = null;
     if (!s) return;
     s.onclose = s.onmessage = s.onerror = s.onopen = null;
-    if (s.readyState === 0) s.onopen = () => s.close(); // cerrarlo antes de que abra deja un error en la consola
+    // Cerrarlo antes de que abra deja un error en la consola: se espera a que abra. Pero uno colgado se
+    // cierra ya, que mientras espere el navegador no abre otro al mismo servidor.
+    if (s.readyState === 0 && Date.now() - wsAt < 3000) s.onopen = () => s.close();
     else try { s.close(); } catch { /* ya cerrado */ }
   }
   function connect() {
@@ -1279,8 +1281,10 @@
     if (!hosts) { pollFails = 0; pollStatus(); armPoll(meta && meta.open ? 5000 : 60000); return; }
     const base = planOf(cfg.symbol, cfg.interval).base;
     const s = new WebSocket(`${hosts[wsHost % hosts.length]}/ws/${raw.toLowerCase()}@kline_${base}`);
-    ws = s;
+    ws = s; wsAt = Date.now();
     let opened = false;
+    // Cada intento lleva plazo: con una red que se traga los paquetes, uno colgado tardaba minutos en fallar.
+    setTimeout(() => { if (ws === s && !opened) { wsHost++; wsRetry++; wasDown = true; connect(); } }, Math.min(40000, 5000 * 2 ** wsRetry));
     s.onopen = () => {
       opened = true; wsRetry = 0; lastMsg = Date.now();
       setStatus('live', tr('en vivo'));
@@ -1362,7 +1366,8 @@
     napping = false;
     if (!D.ms.length || !marketOf(cfg.symbol).ws) return;
     if (Date.now() - dataAt > 5000) resync();
-    if (slept) { wasDown = true; wsRetry = 0; connect(); }
+    // Hay teléfonos que cortan la red a los segundos de salir: el intento hecho entretanto queda colgado.
+    if (slept || !ws || ws.readyState !== 1) { wasDown = true; wsRetry = 0; connect(); }
   });
   addEventListener('online', () => { if (D.ms.length) { wasDown = true; wsRetry = 0; connect(); } });
 

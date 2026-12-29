@@ -44,7 +44,7 @@ export const falso = (opt = {}) => `(() => {
     constructor(url) {
       this.url = url; this.readyState = 0; N.socks.push(this);
       setTimeout(() => {
-        if (this.readyState) return;
+        if (this.readyState || N.ws === 'colgado') return; // colgado: ni abre ni falla
         if (N.ws === 'cortado') { this.readyState = 3; if (this.onclose) this.onclose({}); return; }
         this.readyState = 1; if (this.onopen) this.onopen({});
       }, 30);

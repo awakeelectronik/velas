@@ -107,7 +107,7 @@ async function pestanas() { // 45m se arma sumando velas de 15m: al volver a la 
 }
 
 async function sinStream() {
-  const b = await open(9605, uno('BTCUSDT', '1m'), { ws: 'cortado' }, { phone: { w: 412, h: 915, dpr: 2 }, args: [], js: `;(() => { const st = window.setTimeout; window.setTimeout = (f, ms, ...a) => st(f, ms === 60000 ? 300 : ms, ...a); window.__oculta = false; Object.defineProperty(document, 'hidden', { get: () => window.__oculta }); })()` });
+  const b = await open(9605, uno('BTCUSDT', '1m'), { ws: 'cortado' }, { phone: { w: 412, h: 915, dpr: 2 }, args: [], js: `;(() => { const st = window.setTimeout; window.setTimeout = (f, ms, ...a) => st(f, ms === 60000 ? window.__siesta || 300 : ms, ...a); window.__oculta = false; Object.defineProperty(document, 'hidden', { get: () => window.__oculta }); })()` });
   try {
     await until(b, `typeof velas === 'object' && velas.data.ms.length > 900`, 8000);
     const c0 = await b.eval(`velas.data.c[velas.data.c.length - 1]`);
@@ -124,6 +124,14 @@ async function sinStream() {
       window.__oculta = true; document.dispatchEvent(new Event('visibilitychange')); await w(700); dispatchEvent(new Event('online')); await w(400); const o = abiertos();
       window.__oculta = false; document.dispatchEvent(new Event('visibilitychange')); await w(400); return [o, abiertos()]; })()`);
     ok('   y fuera de la vista no lo vuelve a abrir porque cambie la red', J(s) === '[0,1]', J(s));
+    // Menos de un minuto fuera, pero el teléfono cortó la red a los segundos: el intento hecho entretanto quedó colgado.
+    const h = await b.eval(`(async () => { const w = (ms) => new Promise((r) => setTimeout(r, ms)); window.__siesta = 60000; window.__oculta = true; document.dispatchEvent(new Event('visibilitychange'));
+      red.ws = 'colgado'; const v = red.socks.at(-1); v.readyState = 3; v.onclose({}); await w(2600); const colgado = red.socks.at(-1).readyState;
+      red.ws = 'ok'; window.__oculta = false; document.dispatchEvent(new Event('visibilitychange')); await w(400); return [colgado, red.socks.at(-1).readyState, document.getElementById('status').textContent]; })()`);
+    ok('   si el teléfono cortó la red mientras tanto, al volver no espera al intento colgado', J(h) === '[0,1,"en vivo"]', J(h));
+    const p = await b.eval(`(async () => { const w = (ms) => new Promise((r) => setTimeout(r, ms)); red.ws = 'colgado'; dispatchEvent(new Event('online')); await w(200); const v = red.socks.at(-1), a = v.readyState; red.ws = 'ok'; await w(5300);
+      return [a, v.readyState, red.socks.at(-1).readyState, document.getElementById('status').textContent]; })()`);
+    ok('   un intento colgado se cierra a los 5 s y se abre otro', J(p) === '[0,3,1,"en vivo"]', J(p));
     ok('   sin errores', !b.errors().length, J(b.errors()));
   } finally { await b.close(); }
 }
